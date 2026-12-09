@@ -1,0 +1,11 @@
+{
+  "name": "cognisync-monorepo",
+  "private": true,
+  "scripts": {
+    "dev:web": "pnpm --dir apps/web dev",
+    "build:web": "pnpm --dir apps/web build",
+    "lint:web": "pnpm --dir apps/web lint",
+    "dev:api": "cd apps/api && .venv\\Scripts\\python -m uvicorn app.main:app --reload --port 8000",
+    "test:api": "cd apps/api && .venv\\Scripts\\python -m pytest"
+  }
+}

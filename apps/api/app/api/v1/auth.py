@@ -1,0 +1,90 @@
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy.orm import Session, joinedload
+
+from app.core.deps import get_current_user, get_db, require_roles
+from app.core.security import create_access_token, hash_password, verify_password
+from app.db.seed import ensure_default_roles
+from app.models.user import User
+from app.schemas.auth import TokenResponse, UserLogin, UserOut, UserRegister
+
+router = APIRouter()
+
+
+def _to_user_out(user: User) -> UserOut:
+    return UserOut(
+        id=user.id,
+        email=user.email,
+        full_name=user.full_name,
+        role=user.role.name if user.role else "therapist",
+        is_active=user.is_active,
+        created_at=user.created_at,
+    )
+
+
+@router.post("/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
+def register_user(payload: UserRegister, db: Session = Depends(get_db)) -> TokenResponse:
+    """Register a new clinic user (therapist or admin) and issue a JWT."""
+    existing = db.query(User).filter(User.email == payload.email.lower()).first()
+    if existing:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Email is already registered",
+        )
+
+    roles = ensure_default_roles(db)
+    role = roles[payload.role_name]
+
+    user = User(
+        email=payload.email.lower(),
+        hashed_password=hash_password(payload.password),
+        full_name=payload.full_name.strip(),
+        role_id=role.id,
+    )
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+    user.role = role
+
+    token = create_access_token(subject=str(user.id), role=role.name)
+    return TokenResponse(access_token=token, user=_to_user_out(user))
+
+
+@router.post("/login", response_model=TokenResponse)
+def login(payload: UserLogin, db: Session = Depends(get_db)) -> TokenResponse:
+    """Authenticate credentials and return a signed JWT access token."""
+    user = (
+        db.query(User)
+        .options(joinedload(User.role))
+        .filter(User.email == payload.email.lower())
+        .first()
+    )
+    if not user or not verify_password(payload.password, user.hashed_password):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid email or password",
+        )
+    if not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Inactive user account",
+        )
+
+    role_name = user.role.name if user.role else "therapist"
+    token = create_access_token(subject=str(user.id), role=role_name)
+    return TokenResponse(access_token=token, user=_to_user_out(user))
+
+
+@router.get("/me", response_model=UserOut)
+def get_me(current_user: User = Depends(get_current_user)) -> UserOut:
+    """Return the authenticated user's profile and role."""
+    return _to_user_out(current_user)
+
+
+@router.get("/users", response_model=list[UserOut])
+def list_clinic_users(
+    _: User = Depends(require_roles("admin")),
+    db: Session = Depends(get_db),
+) -> list[UserOut]:
+    """List clinic users (restricted to admin role via RBAC)."""
+    users = db.query(User).options(joinedload(User.role)).order_by(User.created_at.desc()).all()
+    return [_to_user_out(u) for u in users]
