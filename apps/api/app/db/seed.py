@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session
 from app.models.role import Role
 
 DEFAULT_ROLES = [
-    ("admin", "Administrador / Clínica con acceso total"),
+    ("admin", "Administrador de cuentas de la clínica"),
     ("therapist", "Terapeuta / Usuario clínico"),
 ]
 

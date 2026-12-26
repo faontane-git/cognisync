@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 1000" preserveAspectRatio="xMidYMid slice">
+<defs>
+ <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#89b5f4"/><stop offset=".55" stop-color="#f5eee7"/><stop offset="1" stop-color="#f3c7b4"/></linearGradient>
+ <linearGradient id="water" x2=".17" y2="1"><stop stop-color="#eedee3"/><stop offset=".18" stop-color="#b2cff6"/><stop offset="1" stop-color="#375caa"/></linearGradient>
+ <linearGradient id="far" x2="0" y2="1"><stop stop-color="#6c91d1"/><stop offset="1" stop-color="#b3c9ef"/></linearGradient>
+ <linearGradient id="near" x2="0" y2="1"><stop stop-color="#264c97"/><stop offset="1" stop-color="#7299dd"/></linearGradient>
+ <filter id="grain"><feTurbulence type="fractalNoise" baseFrequency=".59" numOctaves="3" stitchTiles="stitch"/></filter>
+ <path id="pine" d="M0 0l-3 18 2-1-6 15 4-2-8 17 5-2-9 20 7-4-10 22 8-5-11 22 18-4v15h6V96l17 5-11-23 8 5-10-22 7 5-9-22 5 3-8-17 4 2-6-15 2 1Z"/>
+ <g id="grove"><use href="#pine" transform="translate(0 37) scale(.7)"/><use href="#pine" x="14"/><use href="#pine" transform="translate(34 20) scale(.85)"/><use href="#pine" transform="translate(48 45) scale(.65)"/><use href="#pine" x="66" y="12"/><use href="#pine" transform="translate(83 36) scale(.7)"/></g>
+ <g id="forest"><use href="#grove"/><use href="#grove" x="89" y="8"/><use href="#grove" x="173" y="-6"/><use href="#grove" x="261"/><use href="#grove" x="349" y="10"/></g>
+ <path id="bird" d="M0 0Q12 0 17 8Q22 -2 36 -4Q24 0 18 13Q10 4 0 0"/>
+</defs>
+<path fill="url(#sky)" d="M0 0h800v1000H0z"/>
+<circle cx="446" cy="340" r="109" fill="#fffae0"/>
+<g fill="#274475"><use href="#bird" transform="translate(256 239) rotate(-9)"/><use href="#bird" transform="translate(312 195) scale(.65)"/><use href="#bird" transform="translate(353 214) rotate(10) scale(.42)"/></g>
+<path fill="#c3d2f1" d="M0 442Q94 431 179 390T322 374L462 431Q531 413 604 367T800 306V620H0Z"/>
+<path fill="url(#far)" d="M0 305C188 351 209 451 362 471S567 383 800 406V600H0Z"/>
+<path fill="#8baee7" d="M0 531Q176 456 358 503C490 515 649 345 800 352V618H0Z"/>
+<path fill="url(#near)" d="M0 391C158 427 197 520 434 559L0 593Z"/>
+<path fill="url(#water)" d="M0 562H800V1000H0Z"/>
+<g fill="#4066a0"><use href="#forest" transform="translate(505 519) scale(.36)"/><use href="#forest" transform="translate(650 469) scale(.53)"/><path d="M800 488Q648 506 564 541T306 583L800 593Z"/></g>
+<path fill="#f7e4d5" opacity=".9" d="M309 590h258l-162 8 132 4-183 6 131 6-101 4 161 8-208 3 130 5-43 6 100 4-201 3 146 4-91 12 139 3-194 4 128 9-76 5 116 5-190 3 133-11-53-5 52-5-95-9 99-8-70-9 80-7-70-8 54-6-44-11 72-6Z"/>
+<g fill="#234782"><use href="#forest" transform="translate(-30 475) scale(.83) rotate(9)"/><use href="#forest" transform="translate(180 580) scale(.35) rotate(5)"/><path d="M0 535Q175 579 268 613L415 644 0 664Z"/></g>
+<g fill="none" stroke-linecap="round" stroke-width="3"><path stroke="#dee3f7" d="M110 708h154m25 7h80m-16 15h190m-145 18h62m-145 27h155M160 750h61m350-69h106m-282 118h35"/><path stroke="#527bb9" d="M15 675h199m-60 7h143m251 37h235M44 771h251m-34 38h155m57-30h140"/></g>
+<g fill="#1b3567"><use href="#forest" transform="translate(495 745) rotate(-12) scale(.73)"/><use href="#grove" transform="translate(706 588) scale(1.55)"/><path d="M800 688C694 721 565 794 476 815L254 883 0 882V1000H800Z"/></g>
+<g fill="#122951"><use href="#pine" transform="translate(82 497) scale(3.45)"/><use href="#pine" transform="translate(17 410) scale(4.2)"/><use href="#grove" transform="translate(116 620) scale(2.7) rotate(8)"/><use href="#forest" transform="translate(230 754) rotate(12) scale(1.14)"/><path d="M0 733Q181 792 312 873T800 978V1000H0Z"/></g>
+<path filter="url(#grain)" opacity=".23" style="mix-blend-mode:soft-light" d="M0 0h800v1000H0z"/>
+</svg>

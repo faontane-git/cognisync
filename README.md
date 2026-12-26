@@ -97,7 +97,8 @@ cognisync/
         │   └── SymptomHeatmap.tsx # Mapa de calor visual + tabla semántica accesible
         └── app/
             ├── page.tsx         # Dashboard clínico (KPIs y alertas de deserción)
-            ├── login/page.tsx   # Inicio de sesión y registro con selector RBAC
+            ├── login/page.tsx   # Inicio de sesión con destino según rol
+            ├── admin/page.tsx   # Directorio de cuentas
             ├── patients/page.tsx # CRUD de pacientes, archivado y citas
             └── notes/page.tsx   # Captura rápida, Memoria de Contexto y Mapa de Calor
 ```
@@ -172,6 +173,12 @@ uvicorn app.main:app --reload --port 8000
 - API disponible en: `http://127.0.0.1:8000`
 - Documentación interactiva Swagger UI: `http://127.0.0.1:8000/docs`
 
+### Primera cuenta de administración
+
+Una vez creado el esquema, desde `apps/api` y con el mismo entorno virtual y la misma `DATABASE_URL` de la API, ejecuta `python -m app.db.bootstrap_admin` en una terminal de confianza. El comando pide la contraseña sin mostrarla y rechaza un segundo administrador. Si ya existe uno, usa su cuenta.
+
+El inicio de sesión redirige al administrador a `/admin` y al terapeuta a `/`. Solo un administrador puede llamar a `POST /api/v1/auth/register` para crear un terapeuta. Devuelve los datos de la cuenta creada sin emitir un token ni cambiar la sesión del administrador.
+
 ### Paso 3: Instalar y arrancar el Frontend (`apps/web`)
 
 En otra terminal desde la raíz del proyecto:
@@ -211,7 +218,7 @@ Busquen la palabra **`HINT (Estudiantes)`** en todo el repositorio para encontra
 | **Cruce Bibliográfico (Futuro)** | Requerimiento funcional planteado en la especificación. | Implementar **RAG** con `pgvector` en PostgreSQL para cruzar síntomas del paciente con manuales terapéuticos (DSM-5 / TCC). | `apps/api/app/services/ai_service.py` |
 | **Seguridad JWT** | Emite `access_token` HS256 guardado en `localStorage`. | Agregar `refresh_token`, tabla de revocación / logout real y almacenamiento en cookies `HttpOnly`. | `apps/api/app/core/security.py`, `apps/web/src/lib/auth.ts` |
 | **Contrato de Respuestas** | FastAPI devuelve modelos Pydantic directos y errores `{ "detail": ... }`. | Opcional: crear un *envelope* unificado (`ApiResponse[T]`) + *exception handlers* globales en FastAPI y adaptarlo en `httpClient.ts`. | `apps/api/app/main.py`, `apps/web/src/lib/httpClient.ts` |
-| **Panel Administrador** | Endpoint `GET /api/v1/auth/users` protegido por RBAC (`admin`), sin pantalla aún en Next.js. | Crear la vista `/admin` en `apps/web` visible solo para `user.role === "admin"` para gestionar terapeutas. | `apps/api/app/api/v1/auth.py`, `apps/web/src/components/AppShell.tsx` |
+| **Panel Administrador** | Directorio con búsqueda, filtros y detalle. Acceso clínico restringido a terapeutas. | Alta privada de terapeutas en Crear cuenta. Coordinar con CS-3 antes de integrar. | `apps/api/app/api/v1/auth.py`, `apps/web/src/app/admin/page.tsx` |
 
 ---
 

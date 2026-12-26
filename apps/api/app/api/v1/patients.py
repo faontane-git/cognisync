@@ -20,15 +20,11 @@ router = APIRouter()
 
 
 def get_authorized_patient(db: Session, patient_id: uuid.UUID, user: User) -> Patient:
-    """Fetch a patient by UUID and verify ownership or admin role."""
-    # HINT (Estudiantes): Control de acceso a nivel de recurso (IDOR protection).
-    # Aunque el usuario esté autenticado, un terapeuta solo puede leer/editar sus propios
-    # pacientes; únicamente el rol `admin` puede ver todos los expedientes de la clínica.
+    """Only the treating therapist can access the record."""
     patient = db.query(Patient).filter(Patient.id == patient_id).first()
     if not patient:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Patient not found")
-    role_name = user.role.name if user.role else "therapist"
-    if role_name != "admin" and patient.therapist_id != user.id:
+    if patient.therapist_id != user.id:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
     return patient
 
@@ -40,11 +36,7 @@ def list_patients(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> list[PatientOut]:
-    """List patients visible to the authenticated therapist or clinic admin."""
-    query = db.query(Patient)
-    role_name = current_user.role.name if current_user.role else "therapist"
-    if role_name != "admin":
-        query = query.filter(Patient.therapist_id == current_user.id)
+    query = db.query(Patient).filter(Patient.therapist_id == current_user.id)
     if not include_archived:
         query = query.filter(Patient.is_archived.is_(False))
     if search:

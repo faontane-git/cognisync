@@ -21,9 +21,13 @@ def _to_user_out(user: User) -> UserOut:
     )
 
 
-@router.post("/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
-def register_user(payload: UserRegister, db: Session = Depends(get_db)) -> TokenResponse:
-    """Register a new clinic user (therapist or admin) and issue a JWT."""
+@router.post("/register", response_model=UserOut, status_code=status.HTTP_201_CREATED)
+def register_user(
+    payload: UserRegister,
+    _: User = Depends(require_roles("admin")),
+    db: Session = Depends(get_db),
+) -> UserOut:
+    """Provision a therapist without replacing the administrator's session."""
     existing = db.query(User).filter(User.email == payload.email.lower()).first()
     if existing:
         raise HTTPException(
@@ -45,8 +49,7 @@ def register_user(payload: UserRegister, db: Session = Depends(get_db)) -> Token
     db.refresh(user)
     user.role = role
 
-    token = create_access_token(subject=str(user.id), role=role.name)
-    return TokenResponse(access_token=token, user=_to_user_out(user))
+    return _to_user_out(user)
 
 
 @router.post("/login", response_model=TokenResponse)
@@ -58,17 +61,11 @@ def login(payload: UserLogin, db: Session = Depends(get_db)) -> TokenResponse:
         .filter(User.email == payload.email.lower())
         .first()
     )
-    if not user or not verify_password(payload.password, user.hashed_password):
+    if not user or not user.is_active or not verify_password(payload.password, user.hashed_password):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid email or password",
+            detail="Credenciales inválidas",
         )
-    if not user.is_active:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Inactive user account",
-        )
-
     role_name = user.role.name if user.role else "therapist"
     token = create_access_token(subject=str(user.id), role=role_name)
     return TokenResponse(access_token=token, user=_to_user_out(user))
