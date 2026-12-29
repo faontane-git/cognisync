@@ -1,4 +1,4 @@
-import { Brain } from "lucide-react";
+import { Brain, LoaderCircle } from "lucide-react";
 import { Bricolage_Grotesque, Plus_Jakarta_Sans } from "next/font/google";
 
 const fontBody = Plus_Jakarta_Sans({ subsets: ["latin"], variable: "--font-body", display: "swap" });
@@ -7,6 +7,8 @@ const fontDisplay = Bricolage_Grotesque({
   variable: "--font-display",
   display: "swap",
 });
+
+const FONT_CLASSES = `${fontBody.variable} ${fontDisplay.variable} font-[family-name:var(--font-body)]`;
 
 export const DISPLAY_FONT_CLASS = "font-[family-name:var(--font-display)]";
 
@@ -41,7 +43,7 @@ function BrandMark({ size }: { size: "sm" | "lg" }) {
 export function AuthShell({ children }: { children: React.ReactNode }) {
   return (
     <div
-      className={`${fontBody.variable} ${fontDisplay.variable} grid min-h-screen bg-[#f5f7f3] font-[family-name:var(--font-body)] lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]`}
+      className={`${FONT_CLASSES} grid min-h-screen bg-[#f5f7f3] lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]`}
     >
       <aside className="relative hidden flex-col justify-between overflow-hidden bg-[#123b32] p-12 text-white lg:flex">
         <div
@@ -85,5 +87,35 @@ export function AuthShell({ children }: { children: React.ReactNode }) {
         </main>
       </div>
     </div>
+  );
+}
+
+export function AuthLoadingScreen() {
+  return (
+    <main
+      id="main-content"
+      className={`${FONT_CLASSES} relative flex min-h-dvh flex-col items-center justify-center gap-10 overflow-hidden bg-[#123b32] px-6 py-10 text-center text-white`}
+    >
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 opacity-[0.07]"
+        style={GRID_STYLE}
+      />
+      <div className="relative">
+        <BrandMark size="lg" />
+      </div>
+      <div role="status" className="relative flex flex-col items-center gap-4">
+        <LoaderCircle
+          className="h-10 w-10 animate-spin text-[#d8f06a] motion-reduce:animate-none"
+          aria-hidden="true"
+        />
+        <p className={`${DISPLAY_FONT_CLASS} text-2xl font-semibold text-balance sm:text-3xl`}>
+          Validando tu acceso
+        </p>
+        <p className="text-sm text-white/75 sm:text-base">
+          Estamos preparando tu espacio clínico.
+        </p>
+      </div>
+    </main>
   );
 }
