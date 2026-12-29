@@ -9,6 +9,7 @@ import {
   Mail,
   TriangleAlert,
 } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FormEvent, useState } from "react";
 
@@ -226,6 +227,16 @@ export default function LoginPage() {
               )}
             </button>
           </form>
+
+          <p className="mt-8 text-center text-sm text-slate-600">
+            ¿Primera vez aquí?{" "}
+            <Link
+              href="/register"
+              className="inline-flex min-h-11 items-center rounded-full px-2 font-semibold text-[#123b32] underline decoration-[#688f81] underline-offset-4 transition hover:bg-[#123b32]/5"
+            >
+              Crear cuenta
+            </Link>
+          </p>
 
 
         </div>
