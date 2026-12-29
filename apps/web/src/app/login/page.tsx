@@ -106,21 +106,41 @@ export default function LoginPage() {
         </div>
       </aside>
 
-      <main id="main-content" className="flex flex-col px-5 py-6 sm:px-10">
-        <div className="flex items-center text-sm text-slate-600 lg:hidden">
-          <span className="flex items-center gap-2 font-semibold text-[#123b32]">
-            <Brain className="h-5 w-5" aria-hidden="true" />
-            CogniSync
-          </span>
-        </div>
+      <div className="flex min-h-dvh flex-col lg:min-h-screen">
+        <header className="relative overflow-hidden bg-[#123b32] px-6 pt-8 pb-14 text-white lg:hidden">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 opacity-[0.07]"
+            style={{
+              backgroundImage:
+                "linear-gradient(#fff 1px, transparent 1px), linear-gradient(90deg, #fff 1px, transparent 1px)",
+              backgroundSize: "44px 44px",
+            }}
+          />
+          <div className="relative mx-auto flex max-w-[450px] flex-col gap-5">
+            <div className="flex items-center gap-2.5">
+              <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#d8f06a] text-[#123b32]">
+                <Brain className="h-5 w-5" aria-hidden="true" />
+              </span>
+              <span className={`${DISPLAY} text-lg font-semibold tracking-tight`}>CogniSync</span>
+            </div>
+            <p className={`${DISPLAY} text-2xl leading-tight font-semibold text-balance`}>
+              Más tiempo para <span className="text-[#d8f06a]">escuchar.</span> Menos para documentar.
+            </p>
+          </div>
+        </header>
 
-        <div className="mx-auto flex w-full max-w-[450px] flex-1 flex-col justify-center py-8">
+      <main
+        id="main-content"
+        className="relative -mt-6 flex flex-1 flex-col rounded-t-3xl bg-[#f5f7f3] px-6 pt-8 pb-10 sm:px-10 lg:mt-0 lg:rounded-none lg:px-10 lg:pt-6"
+      >
+        <div className="mx-auto flex w-full max-w-[450px] flex-1 flex-col lg:justify-center lg:py-8">
           <h1
-            className={`${DISPLAY} text-4xl font-semibold tracking-tight text-balance text-[#123b32] sm:text-5xl`}
+            className={`${DISPLAY} text-3xl font-semibold tracking-tight text-balance text-[#123b32] sm:text-4xl lg:text-5xl`}
           >
             Bienvenido de vuelta
           </h1>
-          <p className="mt-3 text-lg text-slate-600">
+          <p className="mt-2 text-base text-slate-600 sm:text-lg">
             Inicia sesión con tus datos para acceder a tu espacio clínico.
           </p>
 
@@ -210,6 +230,7 @@ export default function LoginPage() {
 
         </div>
       </main>
+      </div>
     </div>
   );
 }
