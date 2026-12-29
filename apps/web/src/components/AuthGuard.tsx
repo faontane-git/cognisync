@@ -4,9 +4,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
-import { Brand } from "./Brand";
 import { AppShell } from "@/components/AppShell";
-import { getAccessToken, saveSession } from "@/lib/auth";
+import { getAccessToken, getStoredUser, saveSession } from "@/lib/auth";
 import { httpClient } from "@/lib/httpClient";
 import type { RoleName, User } from "@/types/api";
 
@@ -18,64 +17,61 @@ interface AuthGuardProps {
 export function AuthGuard({ children, role = "therapist" }: AuthGuardProps) {
   const router = useRouter();
   const [user, setUser] = useState<User | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [checking, setChecking] = useState(true);
 
   useEffect(() => {
     const token = getAccessToken();
+    const cached = getStoredUser();
+
     if (!token) {
       router.replace("/login");
       return;
     }
-    const controller = new AbortController();
-    const checkSession = () => {
-      if (token !== getAccessToken()) window.location.replace("/login");
-    };
-    window.addEventListener("storage", checkSession);
+
+    if (cached) {
+      setUser(cached);
+    }
+
     httpClient
-      .get<User>("/auth/me", { signal: controller.signal })
-      .then((fresh) => {
-        if (controller.signal.aborted || token !== getAccessToken()) return;
-        saveSession(token, fresh);
-        setUser(fresh);
+      .get<User>("/auth/me")
+      .then((freshUser) => {
+        saveSession(token, freshUser);
+        setUser(freshUser);
       })
       .catch(() => {
-        if (controller.signal.aborted) return;
-        if (!getAccessToken()) router.replace("/login");
-        else setFailed(true);
+        router.replace("/login");
+      })
+      .finally(() => {
+        setChecking(false);
       });
-    return () => {
-      controller.abort();
-      window.removeEventListener("storage", checkSession);
-    };
   }, [router]);
 
-  if (failed || (user && user.role !== role)) {
+  if (checking && !user) {
     return (
-      <main className="work access-state grid place-content-center justify-items-center gap-5 px-6 text-center">
-        <Brand />
-        <h1 className="text-2xl font-semibold">
-          {failed ? "No se pudo verificar tu sesión" : "Acceso denegado"}
-        </h1>
-        {failed ? (
-          <button className="primary" onClick={() => window.location.reload()}>
-            Reintentar
-          </button>
-        ) : (
-          <Link
-            className="primary"
-            href={user?.role === "admin" ? "/admin" : "/"}
-          >
-            Ir a mi panel
-          </Link>
-        )}
+      <div className="flex min-h-screen items-center justify-center bg-[var(--cs-bg)]">
+        <p className="text-sm font-medium text-slate-600">Validando sesión...</p>
+      </div>
+    );
+  }
+
+  if (!user) return null;
+
+  if (user.role !== role) {
+    return (
+      <main className="flex min-h-screen flex-col items-center justify-center gap-4 bg-[var(--cs-bg)] px-6 text-center">
+        <h1 className="text-2xl font-bold text-slate-900">Acceso denegado</h1>
+        <p className="max-w-sm text-sm text-slate-600">
+          Tu cuenta no tiene permiso para ver esta página.
+        </p>
+        <Link
+          href={user.role === "admin" ? "/admin" : "/"}
+          className="inline-flex min-h-11 items-center rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800"
+        >
+          Ir a mi panel
+        </Link>
       </main>
     );
   }
-  if (!user)
-    return (
-      <p role="status" className="work grid place-items-center">
-        Verificando sesión…
-      </p>
-    );
+
   return <AppShell user={user}>{children(user)}</AppShell>;
 }

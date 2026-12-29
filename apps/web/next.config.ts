@@ -5,7 +5,6 @@ import type { NextConfig } from "next";
 // Consecuencia importante: eviten rutas dinámicas `[id]` sin `generateStaticParams`; usen query
 // params (ej. `/notes?patientId=...`) para vistas dependientes de un UUID.
 const nextConfig: NextConfig = {
-  devIndicators: false,
   output: "export",
   images: {
     unoptimized: true,

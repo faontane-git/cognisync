@@ -59,7 +59,8 @@ cognisync/
 │   ├── alembic/
 │   │   ├── env.py               # Lee DATABASE_URL desde app.core.config
 │   │   └── versions/
-│   │       └── 0001_initial_schema.py # Migración inicial (6 tablas con UUID)
+│   │       ├── 0001_initial_schema.py # Migración inicial (6 tablas con UUID)
+│   │       └── 0002_login_attempts.py # Intentos fallidos de inicio de sesión
 │   ├── app/
 │   │   ├── main.py              # Instancia FastAPI, CORS y lifespan de desarrollo
 │   │   ├── core/
@@ -71,9 +72,11 @@ cognisync/
 │   │   │   ├── role.py          # Tabla `roles` (admin, therapist)
 │   │   │   ├── user.py          # Tabla `users` (UUID, email único, role_id)
 │   │   │   ├── patient.py       # Tablas `patients` y `appointments`
-│   │   │   └── clinical_note.py # Tablas `clinical_notes` y `note_symptoms`
+│   │   │   ├── clinical_note.py # Tablas `clinical_notes` y `note_symptoms`
+│   │   │   └── login_attempt.py # Tabla `login_attempts`
 │   │   ├── schemas/             # Contratos Pydantic de entrada/salida (DTOs)
 │   │   ├── services/
+│   │   │   ├── auth_service.py  # Valida credenciales y bloquea tras intentos fallidos
 │   │   │   ├── ai_service.py    # Estructuración SOAP/DAP + extracción de síntomas
 │   │   │   └── dropout_service.py # Cálculo de riesgo de deserción terapéutica
 │   │   ├── db/seed.py           # Siembra roles iniciales (admin, therapist)
@@ -115,6 +118,7 @@ Todas las tablas usan llaves primarias **UUID** (`Uuid(as_uuid=True)`):
 4. **`appointments`**: historial de citas (`scheduled`, `completed`, `cancelled`, `no_show`) que alimenta el cálculo automático de riesgo de deserción.
 5. **`clinical_notes`**: notas vinculadas a paciente y terapeuta con `capture_mode` (`manual` | `voice` | `ocr`), `note_format` (`SOAP` | `DAP`), `raw_content`, `structured_content` (JSON) y `context_summary`.
 6. **`note_symptoms`**: síntomas extraídos de cada nota (`name`, `intensity` de `1` a `10`, `recorded_at`) para generar series longitudinales sin parsear JSON en cada consulta analítica.
+7. **`login_attempts`**: intentos fallidos seguidos de cada cuenta (`failed_count`) y fin del bloqueo (`locked_until`). Los límites se ajustan con `LOGIN_MAX_FAILED_ATTEMPTS` y `LOGIN_LOCKOUT_MINUTES`.
 
 ---
 
@@ -177,7 +181,7 @@ uvicorn app.main:app --reload --port 8000
 
 Una vez creado el esquema, desde `apps/api` y con el mismo entorno virtual y la misma `DATABASE_URL` de la API, ejecuta `python -m app.db.bootstrap_admin` en una terminal de confianza. El comando pide la contraseña sin mostrarla y rechaza un segundo administrador. Si ya existe uno, usa su cuenta.
 
-El inicio de sesión redirige al administrador a `/admin` y al terapeuta a `/`. Solo un administrador puede llamar a `POST /api/v1/auth/register` para crear un terapeuta. Devuelve los datos de la cuenta creada sin emitir un token ni cambiar la sesión del administrador.
+El inicio de sesión redirige al administrador a `/admin` y al terapeuta a `/`. El administrador no accede a pacientes, notas ni analíticas clínicas, y el terapeuta que abre `/admin` recibe un mensaje de acceso denegado.
 
 ### Paso 3: Instalar y arrancar el Frontend (`apps/web`)
 
@@ -218,7 +222,7 @@ Busquen la palabra **`HINT (Estudiantes)`** en todo el repositorio para encontra
 | **Cruce Bibliográfico (Futuro)** | Requerimiento funcional planteado en la especificación. | Implementar **RAG** con `pgvector` en PostgreSQL para cruzar síntomas del paciente con manuales terapéuticos (DSM-5 / TCC). | `apps/api/app/services/ai_service.py` |
 | **Seguridad JWT** | Emite `access_token` HS256 guardado en `localStorage`. | Agregar `refresh_token`, tabla de revocación / logout real y almacenamiento en cookies `HttpOnly`. | `apps/api/app/core/security.py`, `apps/web/src/lib/auth.ts` |
 | **Contrato de Respuestas** | FastAPI devuelve modelos Pydantic directos y errores `{ "detail": ... }`. | Opcional: crear un *envelope* unificado (`ApiResponse[T]`) + *exception handlers* globales en FastAPI y adaptarlo en `httpClient.ts`. | `apps/api/app/main.py`, `apps/web/src/lib/httpClient.ts` |
-| **Panel Administrador** | Directorio con búsqueda, filtros y detalle. Acceso clínico restringido a terapeutas. | Alta privada de terapeutas en Crear cuenta. Coordinar con CS-3 antes de integrar. | `apps/api/app/api/v1/auth.py`, `apps/web/src/app/admin/page.tsx` |
+| **Panel Administrador** | Directorio de cuentas con búsqueda y filtros. Acceso clínico restringido a terapeutas. | Alta de cuentas desde el panel (CS-3). | `apps/api/app/api/v1/auth.py`, `apps/web/src/app/admin/page.tsx` |
 
 ---
 

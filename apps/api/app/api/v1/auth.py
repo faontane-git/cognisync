@@ -2,10 +2,16 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.deps import get_current_user, get_db, require_roles
-from app.core.security import create_access_token, hash_password, verify_password
+from app.core.security import create_access_token, hash_password
 from app.db.seed import ensure_default_roles
 from app.models.user import User
 from app.schemas.auth import TokenResponse, UserLogin, UserOut, UserRegister
+from app.services.auth_service import (
+    AccountLockedError,
+    InactiveAccountError,
+    InvalidCredentialsError,
+    authenticate,
+)
 
 router = APIRouter()
 
@@ -21,13 +27,9 @@ def _to_user_out(user: User) -> UserOut:
     )
 
 
-@router.post("/register", response_model=UserOut, status_code=status.HTTP_201_CREATED)
-def register_user(
-    payload: UserRegister,
-    _: User = Depends(require_roles("admin")),
-    db: Session = Depends(get_db),
-) -> UserOut:
-    """Provision a therapist without replacing the administrator's session."""
+@router.post("/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
+def register_user(payload: UserRegister, db: Session = Depends(get_db)) -> TokenResponse:
+    """Register a new clinic user (therapist or admin) and issue a JWT."""
     existing = db.query(User).filter(User.email == payload.email.lower()).first()
     if existing:
         raise HTTPException(
@@ -49,23 +51,34 @@ def register_user(
     db.refresh(user)
     user.role = role
 
-    return _to_user_out(user)
+    token = create_access_token(subject=str(user.id), role=role.name)
+    return TokenResponse(access_token=token, user=_to_user_out(user))
 
 
 @router.post("/login", response_model=TokenResponse)
 def login(payload: UserLogin, db: Session = Depends(get_db)) -> TokenResponse:
     """Authenticate credentials and return a signed JWT access token."""
-    user = (
-        db.query(User)
-        .options(joinedload(User.role))
-        .filter(User.email == payload.email.lower())
-        .first()
-    )
-    if not user or not user.is_active or not verify_password(payload.password, user.hashed_password):
+    try:
+        user = authenticate(db, payload.email, payload.password)
+    except InvalidCredentialsError as exc:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Credenciales inválidas",
-        )
+        ) from exc
+    except InactiveAccountError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Cuenta inactiva",
+        ) from exc
+    except AccountLockedError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_423_LOCKED,
+            detail={
+                "message": "Cuenta bloqueada temporalmente",
+                "locked_until": exc.locked_until.isoformat(),
+            },
+        ) from exc
+
     role_name = user.role.name if user.role else "therapist"
     token = create_access_token(subject=str(user.id), role=role_name)
     return TokenResponse(access_token=token, user=_to_user_out(user))

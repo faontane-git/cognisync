@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Literal
 import uuid
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 
 class RoleOut(BaseModel):
@@ -13,26 +13,16 @@ class RoleOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
-class PasswordInput(BaseModel):
-    password: str
-
-    @field_validator("password")
-    @classmethod
-    def bcrypt_limit(cls, value: str) -> str:
-        if len(value.encode("utf-8")) > 72:
-            raise ValueError("Password exceeds the bcrypt byte limit")
-        return value
-
-
-class UserRegister(PasswordInput):
+class UserRegister(BaseModel):
     email: EmailStr
     password: str = Field(min_length=8, max_length=128)
     full_name: str = Field(min_length=2, max_length=150)
-    role_name: Literal["therapist"] = "therapist"
+    role_name: Literal["admin", "therapist"] = "therapist"
 
 
-class UserLogin(PasswordInput):
+class UserLogin(BaseModel):
     email: EmailStr
+    password: str
 
 
 class UserOut(BaseModel):

@@ -1,14 +1,17 @@
 import { clearSession, getAccessToken } from "@/lib/auth";
+import type { ErrorDetail } from "@/types/api";
 
 export class HttpError extends Error {
   status: number;
   detail: string;
+  lockedUntil?: string;
 
-  constructor(status: number, detail: string) {
+  constructor(status: number, detail: string, lockedUntil?: string) {
     super(detail);
     this.name = "HttpError";
     this.status = status;
     this.detail = detail;
+    this.lockedUntil = lockedUntil;
   }
 }
 
@@ -56,15 +59,19 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
 
   if (!response.ok) {
     let detail = `Error HTTP ${response.status}`;
+    let lockedUntil: string | undefined;
     try {
-      const errJson = (await response.json()) as { detail?: string };
-      if (errJson?.detail) {
+      const errJson = (await response.json()) as { detail?: string | ErrorDetail };
+      if (typeof errJson?.detail === "string") {
         detail = errJson.detail;
+      } else if (errJson?.detail?.message) {
+        detail = errJson.detail.message;
+        lockedUntil = errJson.detail.locked_until;
       }
     } catch {
       // ignore non-JSON error body
     }
-    throw new HttpError(response.status, detail);
+    throw new HttpError(response.status, detail, lockedUntil);
   }
 
   if (response.status === 204) {
