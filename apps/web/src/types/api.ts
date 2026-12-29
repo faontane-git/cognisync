@@ -15,6 +15,11 @@ export interface TokenResponse {
   user: User;
 }
 
+export interface ErrorDetail {
+  message: string;
+  locked_until?: string;
+}
+
 export interface Patient {
   id: string;
   therapist_id: string;

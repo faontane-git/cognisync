@@ -1,7 +1,14 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import uuid
 
 import pytest
+
+from app.models.login_attempt import LoginAttempt
+from app.models.user import User
+from conftest import TestingSessionLocal
+
+THERAPIST_EMAIL = "terapeuta@cognisync.ec"
+PASSWORD = "StrongPassword123!"
 
 
 async def _register_and_headers(
@@ -11,7 +18,7 @@ async def _register_and_headers(
         "/api/v1/auth/register",
         json={
             "email": email,
-            "password": "StrongPassword123!",
+            "password": PASSWORD,
             "full_name": "Dra. Elena Méndez",
             "role_name": role_name,
         },
@@ -105,3 +112,95 @@ async def test_patient_dropout_clinical_note_and_heatmap_flow(client):
     assert heatmap_resp.status_code == 200
     assert heatmap_resp.json()["total_notes"] == 1
     assert len(heatmap_resp.json()["series"]) >= 2
+
+
+async def _login(client, password: str = PASSWORD, email: str = THERAPIST_EMAIL):
+    return await client.post("/api/v1/auth/login", json={"email": email, "password": password})
+
+
+async def _fail_logins(client, times: int, email: str = THERAPIST_EMAIL) -> list[int]:
+    return [(await _login(client, "incorrecta", email)).status_code for _ in range(times)]
+
+
+def _expire_lock() -> None:
+    with TestingSessionLocal() as db:
+        db.query(LoginAttempt).update(
+            {"locked_until": datetime.now(timezone.utc) - timedelta(seconds=1)}
+        )
+        db.commit()
+
+
+@pytest.mark.anyio
+async def test_login_with_active_account_opens_session(client):
+    await _register_and_headers(client, THERAPIST_EMAIL)
+    resp = await _login(client, email=THERAPIST_EMAIL.upper())
+    assert resp.status_code == 200
+    headers = {"Authorization": f"Bearer {resp.json()['access_token']}"}
+    me = await client.get("/api/v1/auth/me", headers=headers)
+    assert me.json()["email"] == THERAPIST_EMAIL
+
+
+@pytest.mark.anyio
+async def test_invalid_login_does_not_reveal_which_field_failed(client):
+    await _register_and_headers(client, THERAPIST_EMAIL)
+    responses = [
+        await _login(client, "incorrecta"),
+        await _login(client, "x" * 200),
+        await _login(client, email="nadie@cognisync.ec"),
+    ]
+    for resp in responses:
+        assert resp.status_code == 401
+        assert resp.json() == {"detail": "Credenciales inválidas"}
+
+
+@pytest.mark.anyio
+async def test_deactivated_account_cannot_log_in(client):
+    await _register_and_headers(client, THERAPIST_EMAIL)
+    with TestingSessionLocal() as db:
+        db.query(User).update({"is_active": False})
+        db.commit()
+    resp = await _login(client)
+    assert resp.status_code == 403
+    assert "access_token" not in resp.json()
+    assert (await _login(client, "incorrecta")).status_code == 401
+
+
+@pytest.mark.anyio
+async def test_fifth_failure_locks_the_account_for_fifteen_minutes(client):
+    await _register_and_headers(client, THERAPIST_EMAIL)
+    assert await _fail_logins(client, 4) == [401] * 4
+
+    before = datetime.now(timezone.utc)
+    locked = await _login(client, "incorrecta")
+    assert locked.status_code == 423
+    locked_until = datetime.fromisoformat(locked.json()["detail"]["locked_until"])
+    assert timedelta(0) <= locked_until - before - timedelta(minutes=15) < timedelta(seconds=10)
+
+    while_locked = await _login(client)
+    assert while_locked.status_code == 423
+    assert while_locked.json() == locked.json()
+
+
+@pytest.mark.anyio
+async def test_email_without_account_is_never_locked(client):
+    assert await _fail_logins(client, 6, "nadie@cognisync.ec") == [401] * 6
+    with TestingSessionLocal() as db:
+        assert db.query(LoginAttempt).count() == 0
+
+
+@pytest.mark.anyio
+async def test_lock_expires_and_allows_a_new_login(client):
+    await _register_and_headers(client, THERAPIST_EMAIL)
+    await _fail_logins(client, 5)
+    _expire_lock()
+    assert await _fail_logins(client, 1) == [401]
+    assert (await _login(client)).status_code == 200
+
+
+@pytest.mark.anyio
+async def test_successful_login_resets_the_failure_count(client):
+    await _register_and_headers(client, THERAPIST_EMAIL)
+    await _fail_logins(client, 4)
+    assert (await _login(client)).status_code == 200
+    assert await _fail_logins(client, 4) == [401] * 4
+    assert (await _login(client)).status_code == 200

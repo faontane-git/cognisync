@@ -59,7 +59,8 @@ cognisync/
 │   ├── alembic/
 │   │   ├── env.py               # Lee DATABASE_URL desde app.core.config
 │   │   └── versions/
-│   │       └── 0001_initial_schema.py # Migración inicial (6 tablas con UUID)
+│   │       ├── 0001_initial_schema.py # Migración inicial (6 tablas con UUID)
+│   │       └── 0002_login_attempts.py # Intentos fallidos de inicio de sesión
 │   ├── app/
 │   │   ├── main.py              # Instancia FastAPI, CORS y lifespan de desarrollo
 │   │   ├── core/
@@ -71,9 +72,11 @@ cognisync/
 │   │   │   ├── role.py          # Tabla `roles` (admin, therapist)
 │   │   │   ├── user.py          # Tabla `users` (UUID, email único, role_id)
 │   │   │   ├── patient.py       # Tablas `patients` y `appointments`
-│   │   │   └── clinical_note.py # Tablas `clinical_notes` y `note_symptoms`
+│   │   │   ├── clinical_note.py # Tablas `clinical_notes` y `note_symptoms`
+│   │   │   └── login_attempt.py # Tabla `login_attempts`
 │   │   ├── schemas/             # Contratos Pydantic de entrada/salida (DTOs)
 │   │   ├── services/
+│   │   │   ├── auth_service.py  # Valida credenciales y bloquea tras intentos fallidos
 │   │   │   ├── ai_service.py    # Estructuración SOAP/DAP + extracción de síntomas
 │   │   │   └── dropout_service.py # Cálculo de riesgo de deserción terapéutica
 │   │   ├── db/seed.py           # Siembra roles iniciales (admin, therapist)
@@ -114,6 +117,7 @@ Todas las tablas usan llaves primarias **UUID** (`Uuid(as_uuid=True)`):
 4. **`appointments`**: historial de citas (`scheduled`, `completed`, `cancelled`, `no_show`) que alimenta el cálculo automático de riesgo de deserción.
 5. **`clinical_notes`**: notas vinculadas a paciente y terapeuta con `capture_mode` (`manual` | `voice` | `ocr`), `note_format` (`SOAP` | `DAP`), `raw_content`, `structured_content` (JSON) y `context_summary`.
 6. **`note_symptoms`**: síntomas extraídos de cada nota (`name`, `intensity` de `1` a `10`, `recorded_at`) para generar series longitudinales sin parsear JSON en cada consulta analítica.
+7. **`login_attempts`**: intentos fallidos seguidos de cada cuenta (`failed_count`) y fin del bloqueo (`locked_until`). Los límites se ajustan con `LOGIN_MAX_FAILED_ATTEMPTS` y `LOGIN_LOCKOUT_MINUTES`.
 
 ---
 

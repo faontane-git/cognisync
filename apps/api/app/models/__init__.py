@@ -1,4 +1,5 @@
 from app.models.clinical_note import ClinicalNote, NoteSymptom
+from app.models.login_attempt import LoginAttempt
 from app.models.patient import Appointment, Patient
 from app.models.role import Role
 from app.models.user import User
@@ -10,4 +11,5 @@ __all__ = [
     "Appointment",
     "ClinicalNote",
     "NoteSymptom",
+    "LoginAttempt",
 ]
