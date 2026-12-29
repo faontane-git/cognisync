@@ -1,238 +1,215 @@
 "use client";
 
-import { Brain, Eye, EyeOff } from "lucide-react";
+import {
+  ArrowRight,
+  Brain,
+  Eye,
+  EyeOff,
+  Lock,
+  Mail,
+  TriangleAlert,
+} from "lucide-react";
 import { useRouter } from "next/navigation";
 import { FormEvent, useState } from "react";
 
 import { saveSession } from "@/lib/auth";
 import { HttpError, httpClient } from "@/lib/httpClient";
-import type { RoleName, TokenResponse } from "@/types/api";
+import type { TokenResponse } from "@/types/api";
+
+interface FormError {
+  title: string;
+  message: string;
+}
+
+const INPUT_CLASS =
+  "min-h-13 w-full rounded-2xl border border-[#d9e0da] bg-white py-3 pr-4 pl-12 text-base text-slate-900 shadow-[0_1px_2px_rgba(18,59,50,0.04)] transition placeholder:text-slate-400 hover:border-[#b8c6bd] focus:border-[#688f81] focus:outline-none focus:ring-4 focus:ring-[#688f81]/15";
+const ICON_CLASS = "pointer-events-none absolute left-4 h-5 w-5 text-[#688f81]";
+const DISPLAY = "font-[family-name:var(--font-display)]";
+
+function toFormError(err: unknown): FormError {
+  if (!(err instanceof HttpError)) {
+    return {
+      title: "Sin conexión",
+      message: "No fue posible conectar con el servidor de CogniSync.",
+    };
+  }
+  if (err.status === 401 || err.status === 422) {
+    return { title: "Credenciales inválidas", message: "Revisa el correo y la contraseña." };
+  }
+  if (err.status === 403) {
+    return {
+      title: "Cuenta inactiva",
+      message: "Tu cuenta está desactivada. Contacta al administrador de tu clínica.",
+    };
+  }
+  return { title: "No se pudo continuar", message: "Inténtalo de nuevo en unos minutos." };
+}
 
 export default function LoginPage() {
   const router = useRouter();
-  const [mode, setMode] = useState<"login" | "register">("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [fullName, setFullName] = useState("");
-  const [roleName, setRoleName] = useState<RoleName>("therapist");
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [error, setError] = useState<FormError | null>(null);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    setErrorMessage(null);
+    setError(null);
     setSubmitting(true);
-
     try {
-      const payload =
-        mode === "login"
-          ? await httpClient.post<TokenResponse>(
-              "/auth/login",
-              { email, password },
-              { skipAuth: true }
-            )
-          : await httpClient.post<TokenResponse>(
-              "/auth/register",
-              { email, password, full_name: fullName, role_name: roleName },
-              { skipAuth: true }
-            );
-
+      const payload = await httpClient.post<TokenResponse>(
+        "/auth/login",
+        { email, password },
+        { skipAuth: true }
+      );
       saveSession(payload.access_token, payload.user);
       router.replace("/");
     } catch (err) {
-      if (err instanceof HttpError) {
-        setErrorMessage(err.detail);
-      } else {
-        setErrorMessage("No fue posible conectar con el servidor de CogniSync.");
-      }
+      setError(toFormError(err));
     } finally {
       setSubmitting(false);
     }
   };
 
   return (
-    <main
-      id="main-content"
-      className="flex min-h-screen items-center justify-center bg-gradient-to-br from-teal-50 via-[var(--cs-bg)] to-slate-100 px-4 py-10"
-    >
-      <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-lg sm:p-8">
-        <div className="mb-6 flex items-center gap-3">
-          <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-teal-700 text-white">
+    <div className="grid min-h-screen bg-[#f5f7f3] font-[family-name:var(--font-body)] lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
+      <aside className="relative hidden flex-col justify-between overflow-hidden bg-[#123b32] p-12 text-white lg:flex">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 opacity-[0.07]"
+          style={{
+            backgroundImage:
+              "linear-gradient(#fff 1px, transparent 1px), linear-gradient(90deg, #fff 1px, transparent 1px)",
+            backgroundSize: "44px 44px",
+          }}
+        />
+        <div className="relative flex items-center gap-3">
+          <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#d8f06a] text-[#123b32]">
             <Brain className="h-6 w-6" aria-hidden="true" />
           </span>
-          <div>
-            <h1 className="text-xl font-bold text-slate-900">
-              {mode === "login" ? "Iniciar sesión en CogniSync" : "Crear cuenta clínica"}
-            </h1>
-            <p className="text-xs text-slate-600">
-              Gestión clínica de salud mental con notas SOAP/DAP
-            </p>
-          </div>
+          <span className={`${DISPLAY} text-xl font-semibold tracking-tight`}>CogniSync</span>
         </div>
 
-        <div className="mb-6 grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1">
-          <button
-            type="button"
-            onClick={() => {
-              setMode("login");
-              setErrorMessage(null);
-            }}
-            className={`min-h-11 rounded-lg text-sm font-medium transition-colors ${
-              mode === "login" ? "bg-white text-teal-800 shadow-xs" : "text-slate-600"
-            }`}
+        <div className="relative max-w-md">
+          <h2
+            className={`${DISPLAY} text-5xl leading-[1.05] font-semibold tracking-tight text-balance`}
           >
-            Ingresar
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setMode("register");
-              setErrorMessage(null);
-            }}
-            className={`min-h-11 rounded-lg text-sm font-medium transition-colors ${
-              mode === "register" ? "bg-white text-teal-800 shadow-xs" : "text-slate-600"
-            }`}
-          >
-            Registrarse
-          </button>
+            Más tiempo para <span className="text-[#d8f06a]">escuchar.</span> Menos para documentar.
+          </h2>
         </div>
 
-        {errorMessage && (
-          <div
-            role="alert"
-            className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"
+        <div className="relative space-y-1 border-t border-white/15 pt-6 text-sm text-white/75">
+          <p>Privacidad por diseño</p>
+          <p>Datos cifrados</p>
+          <p>Consentimiento informado</p>
+        </div>
+      </aside>
+
+      <main id="main-content" className="flex flex-col px-5 py-6 sm:px-10">
+        <div className="flex items-center text-sm text-slate-600 lg:hidden">
+          <span className="flex items-center gap-2 font-semibold text-[#123b32]">
+            <Brain className="h-5 w-5" aria-hidden="true" />
+            CogniSync
+          </span>
+        </div>
+
+        <div className="mx-auto flex w-full max-w-[450px] flex-1 flex-col justify-center py-8">
+          <h1
+            className={`${DISPLAY} text-4xl font-semibold tracking-tight text-balance text-[#123b32] sm:text-5xl`}
           >
-            {errorMessage}
-          </div>
-        )}
+            Bienvenido de vuelta
+          </h1>
+          <p className="mt-3 text-lg text-slate-600">
+            Inicia sesión con tus datos para acceder a tu espacio clínico.
+          </p>
 
-        {/* HINT (Estudiantes): Usamos <form> nativo con labels explícitos, `autocomplete="username"`
-            y `current-password` / `new-password` para compatibilidad con gestores de contraseñas.
-            La validación visual en `globals.css` usa `:user-invalid` (no `:invalid`) para no mostrar
-            errores rojos antes de que el usuario termine de escribir o enviar el formulario. */}
-        <form onSubmit={handleSubmit} className="space-y-4">
-          {mode === "register" && (
-            <div>
-              <label htmlFor="full-name" className="mb-1 block text-sm font-medium text-slate-800">
-                Nombre completo
-              </label>
-              <input
-                id="full-name"
-                name="full_name"
-                type="text"
-                required
-                minLength={2}
-                autoComplete="name"
-                value={fullName}
-                onChange={(e) => setFullName(e.target.value)}
-                className="min-h-12 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-base text-slate-900"
-              />
-            </div>
-          )}
-
-          <div>
-            <label htmlFor="email" className="mb-1 block text-sm font-medium text-slate-800">
-              Correo electrónico
-            </label>
-            <span id="email-hint" className="mb-1 block text-xs text-slate-500">
-              Formato: profesional@clinica.com
-            </span>
-            <input
-              id="email"
-              name="email"
-              type="email"
-              required
-              autoComplete="username"
-              spellCheck={false}
-              aria-describedby="email-hint"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              className="min-h-12 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-base text-slate-900"
-            />
-          </div>
-
-          <div>
-            <label htmlFor="password" className="mb-1 block text-sm font-medium text-slate-800">
-              Contraseña
-            </label>
-            <span id="password-hint" className="mb-1 block text-xs text-slate-500">
-              Mínimo 8 caracteres.
-            </span>
-            <div className="relative flex items-center">
-              <input
-                id="password"
-                name="password"
-                type={showPassword ? "text" : "password"}
-                required
-                minLength={8}
-                autoComplete={mode === "login" ? "current-password" : "new-password"}
-                aria-describedby="password-hint"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="min-h-12 w-full rounded-xl border border-slate-300 py-2.5 pr-12 pl-3.5 text-base text-slate-900"
-              />
-              <button
-                type="button"
-                aria-pressed={showPassword}
-                aria-label={showPassword ? "Ocultar contraseña" : "Mostrar contraseña"}
-                onClick={() => setShowPassword((prev) => !prev)}
-                className="absolute right-1.5 inline-flex min-h-10 min-w-10 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900"
-              >
-                {showPassword ? (
-                  <EyeOff className="h-5 w-5" aria-hidden="true" />
-                ) : (
-                  <Eye className="h-5 w-5" aria-hidden="true" />
-                )}
-              </button>
-            </div>
-          </div>
-
-          {mode === "register" && (
-            <fieldset className="rounded-xl border border-slate-200 p-3">
-              <legend className="px-1 text-xs font-semibold text-slate-700">
-                Rol en la clínica (RBAC)
-              </legend>
-              <div className="mt-1 flex flex-wrap gap-4">
-                <label className="inline-flex min-h-10 cursor-pointer items-center gap-2 text-sm text-slate-800">
-                  <input
-                    type="radio"
-                    name="role_name"
-                    value="therapist"
-                    checked={roleName === "therapist"}
-                    onChange={() => setRoleName("therapist")}
-                    className="h-4 w-4 accent-teal-700"
-                  />
-                  Terapeuta
-                </label>
-                <label className="inline-flex min-h-10 cursor-pointer items-center gap-2 text-sm text-slate-800">
-                  <input
-                    type="radio"
-                    name="role_name"
-                    value="admin"
-                    checked={roleName === "admin"}
-                    onChange={() => setRoleName("admin")}
-                    className="h-4 w-4 accent-teal-700"
-                  />
-                  Administrador / Clínica
-                </label>
+          {error && (
+            <div
+              role="alert"
+              className="mt-6 flex gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"
+            >
+              <TriangleAlert className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+              <div>
+                <p className="font-semibold">{error.title}</p>
+                <p className="mt-0.5">{error.message}</p>
               </div>
-            </fieldset>
+            </div>
           )}
 
-          <button
-            type="submit"
-            disabled={submitting}
-            className="min-h-12 w-full rounded-xl bg-teal-700 px-4 py-3 text-sm font-semibold text-white transition-colors hover:bg-teal-800 disabled:opacity-60"
-          >
-            {submitting
-              ? "Procesando..."
-              : mode === "login"
-                ? "Iniciar sesión"
-                : "Registrar y entrar"}
-          </button>
-        </form>
-      </div>
-    </main>
+          <form onSubmit={handleSubmit} className="mt-8 space-y-5">
+            <div>
+              <label htmlFor="email" className="mb-1.5 block text-sm font-semibold text-slate-800">
+                Correo electrónico
+              </label>
+              <div className="relative flex items-center">
+              <Mail className={ICON_CLASS} aria-hidden="true" />
+              <input
+                id="email"
+                name="email"
+                type="email"
+                required
+                autoComplete="username"
+                spellCheck={false}
+                placeholder="nombre@consultorio.com"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className={INPUT_CLASS}
+              />
+              </div>
+            </div>
+
+            <div>
+              <label htmlFor="password" className="mb-1.5 block text-sm font-semibold text-slate-800">
+                Contraseña
+              </label>
+              <div className="relative flex items-center">
+                <Lock className={ICON_CLASS} aria-hidden="true" />
+                <input
+                  id="password"
+                  name="password"
+                  type={showPassword ? "text" : "password"}
+                  required
+                                    autoComplete="current-password"
+                  placeholder="Tu contraseña"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className={`${INPUT_CLASS} pr-12`}
+                />
+                <button
+                  type="button"
+                  aria-pressed={showPassword}
+                  aria-label={showPassword ? "Ocultar contraseña" : "Mostrar contraseña"}
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  className="absolute right-1.5 inline-flex min-h-10 min-w-10 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+                >
+                  {showPassword ? (
+                    <EyeOff className="h-5 w-5" aria-hidden="true" />
+                  ) : (
+                    <Eye className="h-5 w-5" aria-hidden="true" />
+                  )}
+                </button>
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={submitting}
+              className="group flex min-h-13 w-full items-center justify-center gap-2 rounded-2xl bg-[#123b32] px-4 py-3 text-base font-semibold text-white shadow-[0_8px_20px_-8px_rgba(18,59,50,0.6)] transition hover:bg-[#174b3f] disabled:opacity-60"
+            >
+              {submitting ? "Ingresando..." : "Entrar a mi espacio"}
+              {!submitting && (
+                <ArrowRight
+                  className="h-5 w-5 transition-transform group-hover:translate-x-0.5"
+                  aria-hidden="true"
+                />
+              )}
+            </button>
+          </form>
+
+
+        </div>
+      </main>
+    </div>
   );
 }
