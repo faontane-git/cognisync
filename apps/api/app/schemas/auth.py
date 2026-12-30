@@ -30,6 +30,14 @@ class TherapistStatus(BaseModel):
     is_active: bool
 
 
+class UserUpdate(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    full_name: str | None = Field(default=None, min_length=2, max_length=150)
+    email: EmailStr | None = None
+    role_name: Literal["admin", "therapist"] | None = None
+
+
 class UserOut(BaseModel):
     id: uuid.UUID
     email: EmailStr

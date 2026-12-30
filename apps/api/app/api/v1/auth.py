@@ -9,7 +9,20 @@ from app.core.security import create_access_token, hash_password
 from app.db.seed import ensure_default_roles
 from app.models.role import Role
 from app.models.user import User
-from app.schemas.auth import TherapistStatus, TokenResponse, UserLogin, UserOut, UserRegister
+from app.schemas.auth import (
+    TherapistStatus,
+    TokenResponse,
+    UserLogin,
+    UserOut,
+    UserRegister,
+    UserUpdate,
+)
+from app.services.account_service import (
+    AccountNotFoundError,
+    EmailAlreadyRegisteredError,
+    LastActiveAdminError,
+    update_account,
+)
 from app.services.auth_service import (
     AccountLockedError,
     InactiveAccountError,
@@ -136,3 +149,30 @@ def set_therapist_status(
         raise HTTPException(status_code=409, detail="El estado de la cuenta ya cambió.")
     db.commit()
     return _to_user_out(db.get(User, user_id))
+
+
+@router.patch("/users/{user_id}", response_model=UserOut)
+def update_clinic_user(
+    user_id: UUID,
+    payload: UserUpdate,
+    _: User = Depends(require_roles("admin")),
+    db: Session = Depends(get_db),
+) -> UserOut:
+    """Update the name, email or role of an account (restricted to admin role via RBAC)."""
+    try:
+        return _to_user_out(update_account(db, user_id, payload))
+    except AccountNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="La cuenta no existe",
+        ) from exc
+    except EmailAlreadyRegisteredError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Este correo ya está registrado",
+        ) from exc
+    except LastActiveAdminError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="La clínica necesita al menos un administrador activo",
+        ) from exc

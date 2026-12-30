@@ -11,7 +11,7 @@ import type { RoleName, User } from "@/types/api";
 
 interface AuthGuardProps {
   role?: RoleName;
-  children: (user: User) => React.ReactNode;
+  children: (user: User, updateUser: (user: User) => void) => React.ReactNode;
 }
 
 export function AuthGuard({ children, role = "therapist" }: AuthGuardProps) {
@@ -46,6 +46,12 @@ export function AuthGuard({ children, role = "therapist" }: AuthGuardProps) {
       });
   }, [router]);
 
+  const updateUser = (updated: User) => {
+    const token = getAccessToken();
+    if (token) saveSession(token, updated);
+    setUser(updated);
+  };
+
   if (checking && !user) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[var(--cs-bg)]">
@@ -73,5 +79,5 @@ export function AuthGuard({ children, role = "therapist" }: AuthGuardProps) {
     );
   }
 
-  return <AppShell user={user}>{children(user)}</AppShell>;
+  return <AppShell user={user}>{children(user, updateUser)}</AppShell>;
 }

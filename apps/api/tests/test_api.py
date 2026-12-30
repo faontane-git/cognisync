@@ -309,3 +309,123 @@ async def test_status_requires_admin_and_only_targets_therapists(client):
     for invalid in ({"is_active": "false"}, {"is_active": False, "role": "admin"}):
         assert (await client.patch(url, headers=admin, json=invalid)).status_code == 422
     assert (await client.get("/api/v1/auth/me", headers=therapist)).status_code == 200
+
+
+ADMIN_EMAIL = "admin@cognisync.ec"
+LAST_ADMIN_MESSAGE = "La clínica necesita al menos un administrador activo"
+
+
+async def _directory(client, admin: dict[str, str]) -> dict[str, dict]:
+    users = (await client.get("/api/v1/auth/users", headers=admin)).json()
+    return {user["email"]: user for user in users}
+
+
+async def _edit(client, admin: dict[str, str], email: str, changes: dict):
+    account = (await _directory(client, admin))[email]
+    return await client.patch(
+        f"/api/v1/auth/users/{account['id']}", headers=admin, json=changes
+    )
+
+
+@pytest.mark.anyio
+async def test_admin_edits_name_and_email_and_directory_shows_them(client):
+    admin = await _register_and_headers(client, ADMIN_EMAIL, "admin")
+    await _register_and_headers(client, THERAPIST_EMAIL)
+    resp = await _edit(
+        client,
+        admin,
+        THERAPIST_EMAIL,
+        {"full_name": "  Elena Méndez Ruiz ", "email": "Elena.Ruiz@cognisync.ec"},
+    )
+    assert resp.status_code == 200
+
+    directory = await _directory(client, admin)
+    assert THERAPIST_EMAIL not in directory
+    assert directory["elena.ruiz@cognisync.ec"] == resp.json()
+    assert resp.json()["full_name"] == "Elena Méndez Ruiz"
+    assert resp.json()["role"] == "therapist"
+    assert (await _login(client, email="elena.ruiz@cognisync.ec")).status_code == 200
+    assert (await _login(client)).status_code == 401
+
+
+@pytest.mark.anyio
+async def test_email_of_another_account_is_rejected_without_saving_anything(client):
+    admin = await _register_and_headers(client, ADMIN_EMAIL, "admin")
+    await _register_and_headers(client, THERAPIST_EMAIL)
+    before = await _directory(client, admin)
+    resp = await _edit(
+        client,
+        admin,
+        THERAPIST_EMAIL,
+        {"full_name": "Otro Nombre", "email": ADMIN_EMAIL.upper(), "role_name": "admin"},
+    )
+    assert resp.status_code == 409
+    assert resp.json() == {"detail": "Este correo ya está registrado"}
+    assert await _directory(client, admin) == before
+
+
+@pytest.mark.anyio
+async def test_therapist_promoted_to_admin_manages_staff_without_clinical_access(client):
+    admin = await _register_and_headers(client, ADMIN_EMAIL, "admin")
+    await _register_and_headers(client, THERAPIST_EMAIL)
+    assert (await _edit(client, admin, THERAPIST_EMAIL, {"role_name": "admin"})).status_code == 200
+
+    login = await _login(client)
+    assert login.json()["user"]["role"] == "admin"
+    headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+    assert (await client.get("/api/v1/auth/users", headers=headers)).status_code == 200
+    for path in ("patients", "analytics/dashboard"):
+        assert (await client.get(f"/api/v1/{path}", headers=headers)).status_code == 403
+
+
+@pytest.mark.anyio
+async def test_last_active_admin_keeps_the_role(client):
+    admin = await _register_and_headers(client, ADMIN_EMAIL, "admin")
+    other_admin = "otra.admin@cognisync.ec"
+    await _register_and_headers(client, other_admin, "admin")
+    with TestingSessionLocal() as db:
+        db.query(User).filter(User.email == other_admin).update({"is_active": False})
+        db.commit()
+
+    changes = {"full_name": "Otro Nombre", "role_name": "therapist"}
+    before = await _directory(client, admin)
+    blocked = await _edit(client, admin, ADMIN_EMAIL, changes)
+    assert blocked.status_code == 409
+    assert blocked.json() == {"detail": LAST_ADMIN_MESSAGE}
+    assert await _directory(client, admin) == before
+
+    with TestingSessionLocal() as db:
+        db.query(User).update({"is_active": True})
+        db.commit()
+    allowed = await _edit(client, admin, ADMIN_EMAIL, changes)
+    assert allowed.status_code == 200
+    assert allowed.json()["role"] == "therapist"
+
+
+@pytest.mark.anyio
+async def test_editing_accounts_requires_admin_and_valid_data(client):
+    admin = await _register_and_headers(client, ADMIN_EMAIL, "admin")
+    therapist = await _register_and_headers(client, THERAPIST_EMAIL)
+    account = (await _directory(client, admin))[THERAPIST_EMAIL]
+    url = f"/api/v1/auth/users/{account['id']}"
+    changes = {"role_name": "admin"}
+    assert (await client.patch(url, json=changes)).status_code == 401
+    assert (await client.patch(url, headers=therapist, json=changes)).status_code == 403
+    missing = await client.patch(
+        f"/api/v1/auth/users/{uuid.uuid4()}", headers=admin, json=changes
+    )
+    assert missing.status_code == 404
+    for invalid in ({"full_name": "   "}, {"email": "sin-arroba"}, {"role_name": "root"}):
+        assert (await client.patch(url, headers=admin, json=invalid)).status_code == 422
+    assert (await _directory(client, admin))[THERAPIST_EMAIL] == account
+
+
+@pytest.mark.anyio
+async def test_released_email_does_not_keep_the_previous_lock(client):
+    admin = await _register_and_headers(client, ADMIN_EMAIL, "admin")
+    await _register_and_headers(client, THERAPIST_EMAIL)
+    await _fail_logins(client, 5)
+    changes = {"email": "nueva@cognisync.ec"}
+    assert (await _edit(client, admin, THERAPIST_EMAIL, changes)).status_code == 200
+    await _register_and_headers(client, THERAPIST_EMAIL)
+    assert (await _login(client)).status_code == 200

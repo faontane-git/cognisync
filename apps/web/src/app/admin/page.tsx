@@ -1,7 +1,15 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { CircleCheck, RefreshCw, Search, ShieldCheck, Stethoscope, X } from "lucide-react";
+import { type FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import {
+  CircleCheck,
+  Pencil,
+  RefreshCw,
+  Search,
+  ShieldCheck,
+  Stethoscope,
+  X,
+} from "lucide-react";
 
 import { AuthGuard } from "@/components/AuthGuard";
 import { ModalDialog } from "@/components/ModalDialog";
@@ -14,6 +22,8 @@ const ROLE_LABEL: Record<RoleName, string> = {
   therapist: "Terapeuta",
 };
 
+const LABEL_CLASS = "mb-1 block text-sm font-medium text-slate-800";
+
 const FIELD_CLASS =
   "min-h-11 rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:border-teal-700 focus:outline-none focus:ring-2 focus:ring-teal-700/30";
 
@@ -23,11 +33,19 @@ const ROLE_OPTIONS: SelectOption[] = [
   { value: "therapist", label: "Terapeuta" },
 ];
 
+const ACCOUNT_ROLE_OPTIONS: SelectOption[] = ROLE_OPTIONS.slice(1);
+
 const STATUS_OPTIONS: SelectOption[] = [
   { value: "", label: "Todos los estados" },
   { value: "active", label: "Activa" },
   { value: "inactive", label: "Inactiva" },
 ];
+
+interface AccountChanges {
+  full_name?: string;
+  email?: string;
+  role_name?: string;
+}
 
 const TOAST_VISIBLE_MS = 4000;
 const TOAST_EXIT_MS = 300;
@@ -50,6 +68,14 @@ function statusErrorMessage(error: unknown) {
     if (error.status === 404) return "La cuenta ya no existe.";
   }
   return "No se pudo cambiar el estado de la cuenta. Inténtalo de nuevo.";
+}
+
+function saveErrorMessage(error: unknown) {
+  if (error instanceof HttpError) {
+    if (error.status === 404 || error.status === 409) return error.detail;
+    if (error.status === 422) return "Revisa el nombre y el correo.";
+  }
+  return "No se pudieron guardar los cambios. Inténtalo de nuevo.";
 }
 
 function RoleCard({ role, count }: { role: RoleName; count: number | null }) {
@@ -103,7 +129,90 @@ function Toast({ message, onDismiss }: { message: string; onDismiss: () => void 
   );
 }
 
-function Directory() {
+interface EditAccountFormProps {
+  account: User;
+  saving: boolean;
+  error: string;
+  onSave: (changes: AccountChanges) => void;
+  onCancel: () => void;
+}
+
+function EditAccountForm({ account, saving, error, onSave, onCancel }: EditAccountFormProps) {
+  const [role, setRole] = useState<string>(account.role);
+
+  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const fullName = String(form.get("full_name")).trim();
+    const email = String(form.get("email")).trim();
+    onSave({
+      full_name: fullName === account.full_name ? undefined : fullName,
+      email: email === account.email ? undefined : email,
+      role_name: role === account.role ? undefined : role,
+    });
+  };
+
+  return (
+    <form onSubmit={handleSubmit} className="space-y-4">
+      <div>
+        <label htmlFor="account-name" className={LABEL_CLASS}>
+          Nombres y apellidos
+        </label>
+        <input
+          id="account-name"
+          name="full_name"
+          type="text"
+          required
+          minLength={2}
+          maxLength={150}
+          defaultValue={account.full_name}
+          className={`${FIELD_CLASS} w-full`}
+        />
+      </div>
+      <div>
+        <label htmlFor="account-email" className={LABEL_CLASS}>
+          Correo electrónico
+        </label>
+        <input
+          id="account-email"
+          name="email"
+          type="email"
+          required
+          defaultValue={account.email}
+          className={`${FIELD_CLASS} w-full`}
+        />
+      </div>
+      <div>
+        <p className={LABEL_CLASS}>Rol</p>
+        <Select label="Rol" value={role} options={ACCOUNT_ROLE_OPTIONS} onChange={setRole} />
+      </div>
+      {error && (
+        <p role="alert" className="text-sm font-medium text-rose-700">
+          {error}
+        </p>
+      )}
+      <div className="flex flex-col-reverse gap-3 pt-4 sm:flex-row sm:justify-end">
+        <button
+          type="button"
+          onClick={onCancel}
+          disabled={saving}
+          className="min-h-12 rounded-xl border border-slate-300 px-5 text-sm font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+        >
+          Cancelar
+        </button>
+        <button
+          type="submit"
+          disabled={saving}
+          className="min-h-12 rounded-xl bg-teal-700 px-5 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
+        >
+          {saving ? "Guardando…" : "Guardar cambios"}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function Directory({ onAccountUpdated }: { onAccountUpdated: (account: User) => void }) {
   const [people, setPeople] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
@@ -112,6 +221,7 @@ function Directory() {
   const [role, setRole] = useState("");
   const [status, setStatus] = useState("");
   const [target, setTarget] = useState<User | null>(null);
+  const [editing, setEditing] = useState<User | null>(null);
   const [changing, setChanging] = useState(false);
   const [changeError, setChangeError] = useState("");
   const [notice, setNotice] = useState("");
@@ -163,6 +273,28 @@ function Directory() {
       setTarget(null);
     } catch (error) {
       setChangeError(statusErrorMessage(error));
+    } finally {
+      setChanging(false);
+    }
+  };
+
+  const closeEditor = () => {
+    setEditing(null);
+    setChangeError("");
+  };
+
+  const saveAccount = async (changes: AccountChanges) => {
+    if (!editing || changing) return;
+    setChanging(true);
+    setChangeError("");
+    try {
+      const updated = await httpClient.patch<User>(`/auth/users/${editing.id}`, changes);
+      setPeople((list) => list.map((person) => (person.id === updated.id ? updated : person)));
+      setNotice(`Cuenta de ${updated.full_name} actualizada.`);
+      setEditing(null);
+      onAccountUpdated(updated);
+    } catch (error) {
+      setChangeError(saveErrorMessage(error));
     } finally {
       setChanging(false);
     }
@@ -248,7 +380,7 @@ function Directory() {
                   <th scope="col" className="px-4 py-3 font-semibold">Rol</th>
                   <th scope="col" className="px-4 py-3 font-semibold">Fecha de alta</th>
                   <th scope="col" className="px-4 py-3 font-semibold">Estado</th>
-                  <th scope="col" className="px-4 py-3 font-semibold">Acción</th>
+                  <th scope="col" className="px-4 py-3 font-semibold">Acciones</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -272,28 +404,42 @@ function Directory() {
                       </span>
                     </td>
                     <td className="px-4 py-3">
-                      {person.role === "therapist" && (
+                      <div className="flex items-center gap-4">
                         <button
                           type="button"
-                          role="switch"
-                          aria-checked={person.is_active}
-                          aria-label={`Cuenta de ${person.full_name}: ${person.is_active ? "desactivar" : "reactivar"}`}
+                          aria-label={`Editar cuenta de ${person.full_name}`}
                           onClick={() => {
                             setNotice("");
-                            setTarget(person);
+                            setEditing(person);
                           }}
-                          className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 ${
-                            person.is_active ? "bg-teal-700" : "bg-slate-300"
-                          }`}
+                          className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-slate-300 px-3 text-sm font-medium text-slate-700 hover:bg-slate-100"
                         >
-                          <span
-                            aria-hidden="true"
-                            className={`h-5 w-5 rounded-full bg-white shadow transition-transform ${
-                              person.is_active ? "translate-x-[22px]" : "translate-x-0.5"
-                            }`}
-                          />
+                          <Pencil className="h-4 w-4" aria-hidden="true" />
+                          Editar
                         </button>
-                      )}
+                        {person.role === "therapist" && (
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={person.is_active}
+                            aria-label={`Cuenta de ${person.full_name}: ${person.is_active ? "desactivar" : "reactivar"}`}
+                            onClick={() => {
+                              setNotice("");
+                              setTarget(person);
+                            }}
+                            className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 ${
+                              person.is_active ? "bg-teal-700" : "bg-slate-300"
+                            }`}
+                          >
+                            <span
+                              aria-hidden="true"
+                              className={`h-5 w-5 rounded-full bg-white shadow transition-transform ${
+                                person.is_active ? "translate-x-[22px]" : "translate-x-0.5"
+                              }`}
+                            />
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -356,10 +502,38 @@ function Directory() {
           </div>
         )}
       </ModalDialog>
+
+      <ModalDialog
+        open={editing !== null}
+        pending={changing}
+        onClose={closeEditor}
+        title="Editar cuenta"
+        titleId="edit-account-title"
+      >
+        {editing && (
+          <EditAccountForm
+            account={editing}
+            saving={changing}
+            error={changeError}
+            onSave={saveAccount}
+            onCancel={closeEditor}
+          />
+        )}
+      </ModalDialog>
     </div>
   );
 }
 
 export default function AdminPage() {
-  return <AuthGuard role="admin">{() => <Directory />}</AuthGuard>;
+  return (
+    <AuthGuard role="admin">
+      {(user, updateUser) => (
+        <Directory
+          onAccountUpdated={(account) => {
+            if (account.id === user.id) updateUser(account);
+          }}
+        />
+      )}
+    </AuthGuard>
+  );
 }
