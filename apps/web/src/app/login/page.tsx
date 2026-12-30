@@ -2,7 +2,7 @@
 
 import { ArrowRight, Mail, TriangleAlert } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { FormEvent, useRef, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 
 import { AuthField, AuthPasswordField } from "@/components/auth/AuthFields";
 import { AuthLoadingScreen, AuthShell, DISPLAY_FONT_CLASS } from "@/components/auth/AuthShell";
@@ -66,6 +66,15 @@ export default function LoginPage() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<FormError | null>(null);
   const requestInFlight = useRef(false);
+
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("session") === "ended") {
+      setError({
+        title: "Tu sesión terminó",
+        message: "Vuelve a iniciar sesión o consulta al administrador de tu clínica.",
+      });
+    }
+  }, []);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();

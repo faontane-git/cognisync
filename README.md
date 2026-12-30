@@ -184,6 +184,12 @@ Una vez creado el esquema, desde `apps/api` y con el mismo entorno virtual y la 
 
 El inicio de sesión redirige al administrador a `/admin` y al terapeuta a `/`. El administrador no accede a pacientes, notas ni analíticas clínicas, y el terapeuta que abre `/admin` recibe un mensaje de acceso denegado.
 
+### Estado de las cuentas de terapeutas
+
+En bases gestionadas por Alembic, aplica `python -m alembic upgrade head` desde `apps/api` antes de iniciar la API. La migración `0003_session_version` añade un contador por cuenta. Para bases de desarrollo existentes creadas con `create_all`, verifica primero que el esquema corresponda a la revisión inicial antes de establecer la línea base de Alembic. Una base de desarrollo vacía ya recibe la columna con `create_all`.
+
+Desde **Usuarios y roles**, usa la acción de la fila de un terapeuta y confirma **Desactivar cuenta** o **Reactivar cuenta**. La desactivación invalida las sesiones anteriores en la siguiente petición autenticada. La reactivación requiere un nuevo inicio de sesión. Ninguna operación modifica expedientes o notas.
+
 ### Edición de cuentas
 
 Desde **Usuarios y roles**, el botón **Editar** cambia el nombre, el correo y el rol de una cuenta (`PATCH /api/v1/auth/users/{id}`). El nuevo rol se aplica de inmediato, también a las sesiones abiertas. No se puede quitar el rol al último administrador activo ni usar el correo de otra cuenta.

@@ -251,6 +251,66 @@ async def test_first_administrator_can_log_in(client):
     assert login.json()["user"]["role"] == "admin"
 
 
+@pytest.mark.anyio
+async def test_therapist_status_revokes_sessions_and_preserves_records(client):
+    admin = await _register_and_headers(client, "manager@example.com", "admin")
+    original = await _register_and_headers(client, "staff@example.com")
+    credentials = {"email": "staff@example.com", "password": "StrongPassword123!"}
+    account = (await client.get("/api/v1/auth/me", headers=original)).json()
+    path = f"/api/v1/auth/users/{account['id']}/status"
+    patient = await client.post("/api/v1/patients", headers=original, json={
+        "full_name": "Paciente Demo", "email": "demo@example.com",
+    })
+    assert patient.status_code == 201
+    patient_id = patient.json()["id"]
+    note = await client.post("/api/v1/notes", headers=original, json={
+        "patient_id": patient_id, "capture_mode": "manual", "note_format": "SOAP",
+        "raw_content": "Seguimiento de la primera sesión.", "auto_structure": True,
+    })
+    assert note.status_code == 201
+
+    async def records(headers):
+        result = []
+        for url in ("/api/v1/patients", f"/api/v1/notes/patient/{patient_id}"):
+            response = await client.get(url, headers=headers)
+            assert response.status_code == 200 and response.json()
+            result.append(response.json())
+        return result
+
+    before = await records(original)
+    off = await client.patch(path, headers=admin, json={"is_active": False})
+    assert off.status_code == 200 and off.json()["is_active"] is False
+    assert (await client.get("/api/v1/patients", headers=original)).status_code == 401
+    assert (await client.post("/api/v1/auth/login", json=credentials)).status_code == 403
+    assert (await client.patch(path, headers=admin, json={"is_active": False})).status_code == 409
+    on = await client.patch(path, headers=admin, json={"is_active": True})
+    assert on.status_code == 200 and on.json()["is_active"] is True
+    assert (await client.get("/api/v1/auth/me", headers=original)).status_code == 401
+    login = await client.post("/api/v1/auth/login", json=credentials)
+    assert login.status_code == 200
+    assert await records({"Authorization": "Bearer " + login.json()["access_token"]}) == before
+
+
+@pytest.mark.anyio
+async def test_status_requires_admin_and_only_targets_therapists(client):
+    admin = await _register_and_headers(client, "manager@example.com", "admin")
+    therapist = await _register_and_headers(client, "staff@example.com")
+    async def path(headers):
+        me = (await client.get("/api/v1/auth/me", headers=headers)).json()
+        return f"/api/v1/auth/users/{me['id']}/status"
+
+    url = await path(therapist)
+    for target, headers, expected in (
+        (url, {}, 401), (url, therapist, 403), (await path(admin), admin, 403),
+        (f"/api/v1/auth/users/{uuid.uuid4()}/status", admin, 404),
+    ):
+        response = await client.patch(target, headers=headers, json={"is_active": False})
+        assert response.status_code == expected
+    for invalid in ({"is_active": "false"}, {"is_active": False, "role": "admin"}):
+        assert (await client.patch(url, headers=admin, json=invalid)).status_code == 422
+    assert (await client.get("/api/v1/auth/me", headers=therapist)).status_code == 200
+
+
 ADMIN_EMAIL = "admin@cognisync.ec"
 LAST_ADMIN_MESSAGE = "La clínica necesita al menos un administrador activo"
 

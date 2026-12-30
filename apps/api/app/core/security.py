@@ -29,6 +29,7 @@ def create_access_token(
     subject: str,
     role: str,
     expires_delta: timedelta | None = None,
+    *, session_version: int = 0,
 ) -> str:
     """Create a signed JWT access token with subject UUID and RBAC role."""
     # HINT (Estudiantes): El token JWT se firma con HS256 y viaja como Bearer token.
@@ -42,6 +43,7 @@ def create_access_token(
         "sub": subject,
         "role": role,
         "exp": expire,
+        "session_version": session_version,
     }
     return jwt.encode(payload, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
 

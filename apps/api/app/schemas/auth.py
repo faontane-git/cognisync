@@ -25,6 +25,11 @@ class UserLogin(BaseModel):
     password: str
 
 
+class TherapistStatus(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    is_active: bool
+
+
 class UserUpdate(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
 
