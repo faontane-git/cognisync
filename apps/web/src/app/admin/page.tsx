@@ -33,6 +33,8 @@ const ROLE_OPTIONS: SelectOption[] = [
   { value: "therapist", label: "Terapeuta" },
 ];
 
+const ACCOUNT_ROLE_OPTIONS: SelectOption[] = ROLE_OPTIONS.slice(1);
+
 const STATUS_OPTIONS: SelectOption[] = [
   { value: "", label: "Todos los estados" },
   { value: "active", label: "Activa" },
@@ -136,12 +138,13 @@ interface EditAccountFormProps {
 }
 
 function EditAccountForm({ account, saving, error, onSave, onCancel }: EditAccountFormProps) {
+  const [role, setRole] = useState<string>(account.role);
+
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     const fullName = String(form.get("full_name")).trim();
     const email = String(form.get("email")).trim();
-    const role = String(form.get("role_name"));
     onSave({
       full_name: fullName === account.full_name ? undefined : fullName,
       email: email === account.email ? undefined : email,
@@ -180,18 +183,8 @@ function EditAccountForm({ account, saving, error, onSave, onCancel }: EditAccou
         />
       </div>
       <div>
-        <label htmlFor="account-role" className={LABEL_CLASS}>
-          Rol
-        </label>
-        <select
-          id="account-role"
-          name="role_name"
-          defaultValue={account.role}
-          className={`${FIELD_CLASS} w-full`}
-        >
-          <option value="admin">{ROLE_LABEL.admin}</option>
-          <option value="therapist">{ROLE_LABEL.therapist}</option>
-        </select>
+        <p className={LABEL_CLASS}>Rol</p>
+        <Select label="Rol" value={role} options={ACCOUNT_ROLE_OPTIONS} onChange={setRole} />
       </div>
       {error && (
         <p role="alert" className="text-sm font-medium text-rose-700">
