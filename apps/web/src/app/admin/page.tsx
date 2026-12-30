@@ -1,16 +1,19 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { RefreshCw, Search, ShieldCheck, Stethoscope } from "lucide-react";
+import { type FormEvent, useEffect, useMemo, useState } from "react";
+import { Pencil, RefreshCw, Search, ShieldCheck, Stethoscope } from "lucide-react";
 
 import { AuthGuard } from "@/components/AuthGuard";
-import { httpClient } from "@/lib/httpClient";
+import { ModalDialog } from "@/components/ModalDialog";
+import { HttpError, httpClient } from "@/lib/httpClient";
 import type { RoleName, User } from "@/types/api";
 
 const ROLE_LABEL: Record<RoleName, string> = {
   admin: "Administrador",
   therapist: "Terapeuta",
 };
+
+const LABEL_CLASS = "mb-1 block text-sm font-medium text-slate-800";
 
 const FIELD_CLASS =
   "min-h-11 rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:border-teal-700 focus:outline-none focus:ring-2 focus:ring-teal-700/30";
@@ -43,7 +46,120 @@ function RoleCard({ role, count }: { role: RoleName; count: number | null }) {
   );
 }
 
-function Directory() {
+function toSaveError(err: unknown): string {
+  if (err instanceof HttpError) {
+    if (err.status === 404 || err.status === 409) return err.detail;
+    if (err.status === 422) return "Revisa el nombre y el correo.";
+  }
+  return "No se pudieron guardar los cambios. Inténtalo de nuevo.";
+}
+
+interface EditAccountFormProps {
+  account: User;
+  onSaved: (account: User) => void;
+  onCancel: () => void;
+}
+
+function EditAccountForm({ account, onSaved, onCancel }: EditAccountFormProps) {
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (saving) return;
+    const form = new FormData(event.currentTarget);
+    const fullName = String(form.get("full_name")).trim();
+    const email = String(form.get("email")).trim();
+    const role = String(form.get("role_name"));
+    setSaving(true);
+    setError("");
+    try {
+      onSaved(
+        await httpClient.patch<User>(`/auth/users/${account.id}`, {
+          full_name: fullName === account.full_name ? undefined : fullName,
+          email: email === account.email ? undefined : email,
+          role_name: role === account.role ? undefined : role,
+        }),
+      );
+    } catch (err) {
+      setError(toSaveError(err));
+      setSaving(false);
+    }
+  };
+
+  return (
+    <form onSubmit={handleSubmit} className="space-y-4">
+      <div>
+        <label htmlFor="account-name" className={LABEL_CLASS}>
+          Nombres y apellidos
+        </label>
+        <input
+          id="account-name"
+          name="full_name"
+          type="text"
+          required
+          minLength={2}
+          maxLength={150}
+          defaultValue={account.full_name}
+          className={`${FIELD_CLASS} w-full`}
+        />
+      </div>
+      <div>
+        <label htmlFor="account-email" className={LABEL_CLASS}>
+          Correo electrónico
+        </label>
+        <input
+          id="account-email"
+          name="email"
+          type="email"
+          required
+          defaultValue={account.email}
+          className={`${FIELD_CLASS} w-full`}
+        />
+      </div>
+      <div>
+        <label htmlFor="account-role" className={LABEL_CLASS}>
+          Rol
+        </label>
+        <select
+          id="account-role"
+          name="role_name"
+          defaultValue={account.role}
+          className={`${FIELD_CLASS} w-full`}
+        >
+          <option value="admin">Administrador</option>
+          <option value="therapist">Terapeuta</option>
+        </select>
+      </div>
+      {error && (
+        <p
+          role="alert"
+          className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-medium text-rose-800"
+        >
+          {error}
+        </p>
+      )}
+      <div className="flex justify-end gap-2 pt-2">
+        <button
+          type="button"
+          onClick={onCancel}
+          className="min-h-11 rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+        >
+          Cancelar
+        </button>
+        <button
+          type="submit"
+          disabled={saving}
+          className="min-h-11 rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-60"
+        >
+          {saving ? "Guardando..." : "Guardar cambios"}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function Directory({ onAccountUpdated }: { onAccountUpdated: (account: User) => void }) {
   const [people, setPeople] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
@@ -51,6 +167,8 @@ function Directory() {
   const [query, setQuery] = useState("");
   const [role, setRole] = useState("");
   const [status, setStatus] = useState("");
+  const [editing, setEditing] = useState<User | null>(null);
+  const [notice, setNotice] = useState("");
 
   useEffect(() => {
     const controller = new AbortController();
@@ -81,9 +199,30 @@ function Directory() {
   const count = (target: RoleName) =>
     loading || failed ? null : people.filter((p) => p.role === target).length;
 
+  const openEditor = (account: User) => {
+    setNotice("");
+    setEditing(account);
+  };
+
+  const handleSaved = (account: User) => {
+    setPeople((list) => list.map((person) => (person.id === account.id ? account : person)));
+    setNotice(`Cuenta de ${account.full_name} actualizada.`);
+    setEditing((current) => (current?.id === account.id ? null : current));
+    onAccountUpdated(account);
+  };
+
   return (
     <div className="space-y-6">
       <h1 className="text-2xl font-bold text-slate-900">Usuarios y roles</h1>
+
+      {notice && (
+        <p
+          role="status"
+          className="rounded-lg border border-teal-200 bg-teal-50 px-4 py-3 text-sm font-medium text-teal-900"
+        >
+          {notice}
+        </p>
+      )}
 
       <div className="grid gap-4 sm:grid-cols-2">
         <RoleCard role="admin" count={count("admin")} />
@@ -168,6 +307,7 @@ function Directory() {
                   <th scope="col" className="px-4 py-3 font-semibold">Rol</th>
                   <th scope="col" className="px-4 py-3 font-semibold">Fecha de alta</th>
                   <th scope="col" className="px-4 py-3 font-semibold">Estado</th>
+                  <th scope="col" className="px-4 py-3 font-semibold">Acciones</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -190,6 +330,17 @@ function Directory() {
                         {person.is_active ? "Activa" : "Inactiva"}
                       </span>
                     </td>
+                    <td className="px-4 py-3">
+                      <button
+                        type="button"
+                        aria-label={`Editar cuenta de ${person.full_name}`}
+                        onClick={() => openEditor(person)}
+                        className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-slate-300 px-3 text-sm font-medium text-slate-700 hover:bg-slate-100"
+                      >
+                        <Pencil className="h-4 w-4" aria-hidden="true" />
+                        Editar
+                      </button>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -197,10 +348,36 @@ function Directory() {
           </div>
         )}
       </section>
+
+      <ModalDialog
+        open={editing !== null}
+        onClose={() => setEditing(null)}
+        title="Editar cuenta"
+        titleId="edit-account-title"
+      >
+        {editing && (
+          <EditAccountForm
+            key={editing.id}
+            account={editing}
+            onSaved={handleSaved}
+            onCancel={() => setEditing(null)}
+          />
+        )}
+      </ModalDialog>
     </div>
   );
 }
 
 export default function AdminPage() {
-  return <AuthGuard role="admin">{() => <Directory />}</AuthGuard>;
+  return (
+    <AuthGuard role="admin">
+      {(user, updateUser) => (
+        <Directory
+          onAccountUpdated={(account) => {
+            if (account.id === user.id) updateUser(account);
+          }}
+        />
+      )}
+    </AuthGuard>
+  );
 }

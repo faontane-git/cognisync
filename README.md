@@ -76,6 +76,7 @@ cognisync/
 │   │   │   └── login_attempt.py # Tabla `login_attempts`
 │   │   ├── schemas/             # Contratos Pydantic de entrada/salida (DTOs)
 │   │   ├── services/
+│   │   │   ├── account_service.py # Edita cuentas y protege al último administrador activo
 │   │   │   ├── auth_service.py  # Valida credenciales y bloquea tras intentos fallidos
 │   │   │   ├── ai_service.py    # Estructuración SOAP/DAP + extracción de síntomas
 │   │   │   └── dropout_service.py # Cálculo de riesgo de deserción terapéutica
@@ -101,7 +102,7 @@ cognisync/
         └── app/
             ├── page.tsx         # Dashboard clínico (KPIs y alertas de deserción)
             ├── login/page.tsx   # Inicio de sesión con destino según rol
-            ├── admin/page.tsx   # Directorio de cuentas
+            ├── admin/page.tsx   # Directorio y edición de cuentas
             ├── patients/page.tsx # CRUD de pacientes, archivado y citas
             └── notes/page.tsx   # Captura rápida, Memoria de Contexto y Mapa de Calor
 ```
@@ -183,6 +184,10 @@ Una vez creado el esquema, desde `apps/api` y con el mismo entorno virtual y la 
 
 El inicio de sesión redirige al administrador a `/admin` y al terapeuta a `/`. El administrador no accede a pacientes, notas ni analíticas clínicas, y el terapeuta que abre `/admin` recibe un mensaje de acceso denegado.
 
+### Edición de cuentas
+
+Desde **Usuarios y roles**, el botón **Editar** cambia el nombre, el correo y el rol de una cuenta (`PATCH /api/v1/auth/users/{id}`). El nuevo rol se aplica de inmediato, también a las sesiones abiertas. No se puede quitar el rol al último administrador activo ni usar el correo de otra cuenta.
+
 ### Paso 3: Instalar y arrancar el Frontend (`apps/web`)
 
 En otra terminal desde la raíz del proyecto:
@@ -222,7 +227,7 @@ Busquen la palabra **`HINT (Estudiantes)`** en todo el repositorio para encontra
 | **Cruce Bibliográfico (Futuro)** | Requerimiento funcional planteado en la especificación. | Implementar **RAG** con `pgvector` en PostgreSQL para cruzar síntomas del paciente con manuales terapéuticos (DSM-5 / TCC). | `apps/api/app/services/ai_service.py` |
 | **Seguridad JWT** | Emite `access_token` HS256 guardado en `localStorage`. | Agregar `refresh_token`, tabla de revocación / logout real y almacenamiento en cookies `HttpOnly`. | `apps/api/app/core/security.py`, `apps/web/src/lib/auth.ts` |
 | **Contrato de Respuestas** | FastAPI devuelve modelos Pydantic directos y errores `{ "detail": ... }`. | Opcional: crear un *envelope* unificado (`ApiResponse[T]`) + *exception handlers* globales en FastAPI y adaptarlo en `httpClient.ts`. | `apps/api/app/main.py`, `apps/web/src/lib/httpClient.ts` |
-| **Panel Administrador** | Directorio de cuentas con búsqueda y filtros. Acceso clínico restringido a terapeutas. | Alta de cuentas desde el panel (CS-3). | `apps/api/app/api/v1/auth.py`, `apps/web/src/app/admin/page.tsx` |
+| **Panel Administrador** | Directorio de cuentas con búsqueda, filtros y edición. Acceso clínico restringido a terapeutas. | Alta de cuentas desde el panel (CS-3). | `apps/api/app/api/v1/auth.py`, `apps/web/src/app/admin/page.tsx` |
 
 ---
 
