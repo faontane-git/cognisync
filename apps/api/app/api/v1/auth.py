@@ -1,11 +1,15 @@
+from uuid import UUID
+
+from sqlalchemy import update
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.deps import get_current_user, get_db, require_roles
 from app.core.security import create_access_token, hash_password
 from app.db.seed import ensure_default_roles
+from app.models.role import Role
 from app.models.user import User
-from app.schemas.auth import TokenResponse, UserLogin, UserOut, UserRegister
+from app.schemas.auth import TherapistStatus, TokenResponse, UserLogin, UserOut, UserRegister
 from app.services.auth_service import (
     AccountLockedError,
     InactiveAccountError,
@@ -80,7 +84,9 @@ def login(payload: UserLogin, db: Session = Depends(get_db)) -> TokenResponse:
         ) from exc
 
     role_name = user.role.name if user.role else "therapist"
-    token = create_access_token(subject=str(user.id), role=role_name)
+    token = create_access_token(
+        subject=str(user.id), role=role_name, session_version=user.session_version
+    )
     return TokenResponse(access_token=token, user=_to_user_out(user))
 
 
@@ -98,3 +104,35 @@ def list_clinic_users(
     """List clinic users (restricted to admin role via RBAC)."""
     users = db.query(User).options(joinedload(User.role)).order_by(User.created_at.desc()).all()
     return [_to_user_out(u) for u in users]
+
+
+@router.patch("/users/{user_id}/status", response_model=UserOut)
+def set_therapist_status(
+    user_id: UUID,
+    payload: TherapistStatus,
+    _: User = Depends(require_roles("admin")),
+    db: Session = Depends(get_db),
+) -> UserOut:
+    """Change only a therapist's access, leaving clinical ownership intact."""
+    statement = (
+        update(User)
+        .where(
+            User.id == user_id,
+            User.role.has(Role.name == "therapist"),
+            User.is_active.is_(not payload.is_active),
+        )
+        .values(is_active=payload.is_active)
+        .execution_options(synchronize_session=False)
+    )
+    if not payload.is_active:
+        statement = statement.values(session_version=User.session_version + 1)
+    if db.execute(statement).rowcount != 1:
+        db.rollback()
+        account = db.get(User, user_id)
+        if not account:
+            raise HTTPException(status_code=404, detail="La cuenta no existe.")
+        if account.role.name != "therapist":
+            raise HTTPException(status_code=403, detail="Solo se permiten cuentas de terapeutas.")
+        raise HTTPException(status_code=409, detail="El estado de la cuenta ya cambió.")
+    db.commit()
+    return _to_user_out(db.get(User, user_id))

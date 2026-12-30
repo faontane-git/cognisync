@@ -54,7 +54,11 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   });
 
   if (response.status === 401 && !skipAuth && typeof window !== "undefined") {
-    clearSession();
+    const current = getAccessToken();
+    if (current && headers.get("Authorization") === "Bearer " + current) {
+      clearSession();
+      window.location.replace("/login?session=ended");
+    }
   }
 
   if (!response.ok) {

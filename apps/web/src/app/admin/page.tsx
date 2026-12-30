@@ -4,7 +4,8 @@ import { useEffect, useMemo, useState } from "react";
 import { RefreshCw, Search, ShieldCheck, Stethoscope } from "lucide-react";
 
 import { AuthGuard } from "@/components/AuthGuard";
-import { httpClient } from "@/lib/httpClient";
+import { ModalDialog } from "@/components/ModalDialog";
+import { HttpError, httpClient } from "@/lib/httpClient";
 import type { RoleName, User } from "@/types/api";
 
 const ROLE_LABEL: Record<RoleName, string> = {
@@ -24,6 +25,15 @@ function normalize(value: string) {
 
 function formatDate(value: string) {
   return new Date(value).toLocaleDateString("es-EC", { dateStyle: "medium" });
+}
+
+function statusErrorMessage(error: unknown) {
+  if (error instanceof HttpError) {
+    if (error.status === 409) return "El estado de la cuenta ya cambió. Actualiza el directorio.";
+    if (error.status === 403) return "Solo se pueden modificar cuentas de terapeutas.";
+    if (error.status === 404) return "La cuenta ya no existe.";
+  }
+  return "No se pudo cambiar el estado de la cuenta. Inténtalo de nuevo.";
 }
 
 function RoleCard({ role, count }: { role: RoleName; count: number | null }) {
@@ -51,6 +61,10 @@ function Directory() {
   const [query, setQuery] = useState("");
   const [role, setRole] = useState("");
   const [status, setStatus] = useState("");
+  const [target, setTarget] = useState<User | null>(null);
+  const [changing, setChanging] = useState(false);
+  const [changeError, setChangeError] = useState("");
+  const [notice, setNotice] = useState("");
 
   useEffect(() => {
     const controller = new AbortController();
@@ -78,8 +92,32 @@ function Directory() {
     );
   }, [people, query, role, status]);
 
-  const count = (target: RoleName) =>
-    loading || failed ? null : people.filter((p) => p.role === target).length;
+  const closeConfirmation = () => {
+    setTarget(null);
+    setChangeError("");
+  };
+
+  const confirmChange = async () => {
+    if (!target || changing) return;
+    const activate = !target.is_active;
+    setChanging(true);
+    setChangeError("");
+    try {
+      const updated = await httpClient.patch<User>(`/auth/users/${target.id}/status`, {
+        is_active: activate,
+      });
+      setPeople((list) => list.map((person) => (person.id === updated.id ? updated : person)));
+      setNotice(`Cuenta de ${updated.full_name} ${activate ? "reactivada" : "desactivada"}.`);
+      setTarget(null);
+    } catch (error) {
+      setChangeError(statusErrorMessage(error));
+    } finally {
+      setChanging(false);
+    }
+  };
+
+  const count = (role: RoleName) =>
+    loading || failed ? null : people.filter((p) => p.role === role).length;
 
   return (
     <div className="space-y-6">
@@ -89,6 +127,12 @@ function Directory() {
         <RoleCard role="admin" count={count("admin")} />
         <RoleCard role="therapist" count={count("therapist")} />
       </div>
+
+      {notice && (
+        <p role="status" className="rounded-lg bg-teal-50 px-4 py-3 text-sm font-medium text-teal-800">
+          {notice}
+        </p>
+      )}
 
       <section
         aria-label="Directorio de usuarios"
@@ -168,6 +212,7 @@ function Directory() {
                   <th scope="col" className="px-4 py-3 font-semibold">Rol</th>
                   <th scope="col" className="px-4 py-3 font-semibold">Fecha de alta</th>
                   <th scope="col" className="px-4 py-3 font-semibold">Estado</th>
+                  <th scope="col" className="px-4 py-3 text-right font-semibold">Acción</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -190,6 +235,20 @@ function Directory() {
                         {person.is_active ? "Activa" : "Inactiva"}
                       </span>
                     </td>
+                    <td className="px-4 py-3 text-right">
+                      {person.role === "therapist" && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setNotice("");
+                            setTarget(person);
+                          }}
+                          className="min-h-11 rounded-lg border border-slate-300 px-3 text-sm font-medium text-slate-700 hover:bg-slate-100"
+                        >
+                          {person.is_active ? "Desactivar" : "Reactivar"}
+                        </button>
+                      )}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -197,6 +256,52 @@ function Directory() {
           </div>
         )}
       </section>
+
+      <ModalDialog
+        open={target !== null}
+        pending={changing}
+        onClose={closeConfirmation}
+        title={target?.is_active ? "Desactivar cuenta" : "Reactivar cuenta"}
+        titleId="status-title"
+      >
+        {target && (
+          <div className="space-y-4 p-6">
+            <p className="text-sm text-slate-700">
+              {target.is_active
+                ? `${target.full_name} no podrá iniciar sesión y sus sesiones abiertas se cerrarán en la siguiente petición.`
+                : `${target.full_name} podrá iniciar sesión de nuevo y verá los mismos pacientes.`}{" "}
+              Sus expedientes y notas se conservan sin cambios.
+            </p>
+            {changeError && (
+              <p role="alert" className="text-sm font-medium text-rose-700">
+                {changeError}
+              </p>
+            )}
+            <div className="flex justify-end gap-3">
+              <button
+                type="button"
+                onClick={closeConfirmation}
+                disabled={changing}
+                className="min-h-11 rounded-lg border border-slate-300 px-4 text-sm font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={confirmChange}
+                disabled={changing}
+                className="min-h-11 rounded-lg bg-teal-700 px-4 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
+              >
+                {changing
+                  ? "Guardando…"
+                  : target.is_active
+                    ? "Desactivar cuenta"
+                    : "Reactivar cuenta"}
+              </button>
+            </div>
+          </div>
+        )}
+      </ModalDialog>
     </div>
   );
 }
