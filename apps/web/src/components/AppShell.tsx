@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Brain, ClipboardList, LayoutDashboard, LogOut, Menu, Users, X } from "lucide-react";
+import { Brain, ClipboardList, LayoutDashboard, LogOut, Menu, ShieldCheck, Users, X } from "lucide-react";
 import { useState } from "react";
 
 import { clearSession } from "@/lib/auth";
@@ -13,16 +13,20 @@ interface AppShellProps {
   children: React.ReactNode;
 }
 
-const NAV_ITEMS = [
+const THERAPIST_NAV = [
   { href: "/", label: "Panel clínico", icon: LayoutDashboard },
   { href: "/patients", label: "Pacientes", icon: Users },
   { href: "/notes", label: "Notas SOAP/DAP", icon: ClipboardList },
 ];
 
+const ADMIN_NAV = [{ href: "/admin", label: "Usuarios y roles", icon: ShieldCheck }];
+
 export function AppShell({ user, children }: AppShellProps) {
   const pathname = usePathname();
   const router = useRouter();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const isAdmin = user.role === "admin";
+  const NAV_ITEMS = isAdmin ? ADMIN_NAV : THERAPIST_NAV;
 
   const handleLogout = () => {
     clearSession();
@@ -41,7 +45,7 @@ export function AppShell({ user, children }: AppShellProps) {
       <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
           <div className="flex items-center gap-3">
-            <Link href="/" className="flex items-center gap-2.5 text-teal-800">
+            <Link href={isAdmin ? "/admin" : "/"} className="flex items-center gap-2.5 text-teal-800">
               <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-teal-700 text-white shadow-sm">
                 <Brain className="h-5 w-5" aria-hidden="true" />
               </span>
@@ -76,7 +80,7 @@ export function AppShell({ user, children }: AppShellProps) {
             <div className="hidden text-right sm:block">
               <p className="text-sm font-semibold text-slate-900">{user.full_name}</p>
               <p className="text-xs font-medium text-teal-700">
-                {user.role === "admin" ? "Administrador / Clínica" : "Terapeuta"}
+                {isAdmin ? "Administrador" : "Terapeuta"}
               </p>
             </div>
             <button

@@ -28,11 +28,8 @@ def get_dashboard_summary(
     patient_query = db.query(Patient)
     note_query = db.query(ClinicalNote)
 
-    role_name = current_user.role.name if current_user.role else "therapist"
-    if role_name != "admin":
-        patient_query = patient_query.filter(Patient.therapist_id == current_user.id)
-        note_query = note_query.filter(ClinicalNote.therapist_id == current_user.id)
-
+    patient_query = patient_query.filter(Patient.therapist_id == current_user.id)
+    note_query = note_query.filter(ClinicalNote.therapist_id == current_user.id)
     patients = patient_query.all()
     active_patients = [p for p in patients if not p.is_archived]
     high_risk = [p for p in active_patients if p.dropout_risk_level in ("high", "medium")]

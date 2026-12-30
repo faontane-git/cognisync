@@ -3,7 +3,9 @@ import uuid
 
 import pytest
 
+from app.db.bootstrap_admin import bootstrap
 from app.models.login_attempt import LoginAttempt
+from app.schemas.auth import UserRegister
 from app.models.user import User
 from conftest import TestingSessionLocal
 
@@ -204,3 +206,46 @@ async def test_successful_login_resets_the_failure_count(client):
     assert (await _login(client)).status_code == 200
     assert await _fail_logins(client, 4) == [401] * 4
     assert (await _login(client)).status_code == 200
+
+
+@pytest.mark.anyio
+async def test_admin_directory_and_clinical_separation(client):
+    admin = await _register_and_headers(client, "admin@example.com", "admin")
+    therapist = await _register_and_headers(client, "therapist@example.com")
+    patient = await client.post(
+        "/api/v1/patients", headers=therapist, json={"full_name": "Paciente ficticio"}
+    )
+    assert patient.status_code == 201
+    pid = patient.json()["id"]
+    for path in [
+        "patients",
+        f"patients/{pid}",
+        f"patients/{pid}/appointments",
+        "analytics/dashboard",
+        f"analytics/patients/{pid}/symptoms",
+        f"notes/patient/{pid}",
+        f"notes/patient/{pid}/context-memory",
+    ]:
+        assert (await client.get("/api/v1/" + path, headers=admin)).status_code == 403
+        assert (await client.get("/api/v1/" + path, headers=therapist)).status_code == 200
+    for path in ["patients", "patients/appointments", "notes", "notes/structure", "notes/ocr-extract"]:
+        assert (await client.post("/api/v1/" + path, headers=admin, json={})).status_code == 403
+    users = await client.get("/api/v1/auth/users", headers=admin)
+    assert users.status_code == 200
+    assert (await client.get("/api/v1/auth/users", headers=therapist)).status_code == 403
+
+
+@pytest.mark.anyio
+async def test_first_administrator_can_log_in(client):
+    account = UserRegister(
+        full_name="Demo Admin", email="initial@example.com", password="ExamplePass123"
+    )
+    with TestingSessionLocal() as db:
+        bootstrap(db, account)
+        with pytest.raises(ValueError, match="Ya existe"):
+            bootstrap(db, account)
+    login = await client.post(
+        "/api/v1/auth/login", json=account.model_dump(include={"email", "password"})
+    )
+    assert login.status_code == 200
+    assert login.json()["user"]["role"] == "admin"

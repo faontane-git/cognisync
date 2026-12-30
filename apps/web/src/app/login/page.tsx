@@ -80,7 +80,7 @@ export default function LoginPage() {
         { skipAuth: true, signal: AbortSignal.timeout(LOGIN_TIMEOUT_MS) }
       );
       saveSession(payload.access_token, payload.user);
-      router.replace("/");
+      router.replace(payload.user.role === "admin" ? "/admin" : "/");
     } catch (err) {
       setError(toFormError(err));
       setSubmitting(false);
