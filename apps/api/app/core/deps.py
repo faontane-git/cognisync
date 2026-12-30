@@ -53,7 +53,7 @@ def get_current_user(
         .filter(User.id == user_id, User.is_active.is_(True))
         .first()
     )
-    if not user:
+    if not user or payload.get("session_version", 0) != user.session_version:
         raise credentials_exception
     return user
 
