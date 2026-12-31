@@ -7,7 +7,9 @@ from sqlalchemy.orm import Session
 from app.models.login_attempt import LoginAttempt
 from app.models.role import Role
 from app.models.user import User
-from app.schemas.auth import UserUpdate
+from app.core.security import hash_password
+from app.db.seed import ensure_default_roles
+from app.schemas.auth import UserCreate, UserUpdate
 
 
 class AccountNotFoundError(Exception):
@@ -36,6 +38,25 @@ def ensure_another_active_admin(db: Session, account: User) -> None:
     )
     if another_admin is None:
         raise LastActiveAdminError
+
+
+def create_account(db: Session, data: UserCreate) -> User:
+    """Create an active account with the given role, or raise if the email is taken."""
+    roles = ensure_default_roles(db)
+    account = User(
+        email=data.email.lower(),
+        hashed_password=hash_password(data.password),
+        full_name=data.full_name,
+        role_id=roles[data.role_name].id,
+    )
+    db.add(account)
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise EmailAlreadyRegisteredError from exc
+    db.refresh(account)
+    return account
 
 
 def update_account(db: Session, user_id: uuid.UUID, changes: UserUpdate) -> User:

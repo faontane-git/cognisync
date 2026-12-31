@@ -184,6 +184,10 @@ Una vez creado el esquema, desde `apps/api` y con el mismo entorno virtual y la 
 
 El inicio de sesión redirige al administrador a `/admin` y al terapeuta a `/`. El administrador no accede a pacientes, notas ni analíticas clínicas, y el terapeuta que abre `/admin` recibe un mensaje de acceso denegado.
 
+### Creación de cuentas
+
+No existe auto-registro: `POST /api/v1/auth/register` fue retirado. Desde **Usuarios y roles**, el botón **Crear cuenta** (`POST /api/v1/auth/users`, solo administradores) registra nombre, correo, contraseña inicial y rol. El correo no puede repetirse y la cuenta nueva inicia sesión de inmediato.
+
 ### Estado de las cuentas de terapeutas
 
 En bases gestionadas por Alembic, aplica `python -m alembic upgrade head` desde `apps/api` antes de iniciar la API. La migración `0003_session_version` añade un contador por cuenta. Para bases de desarrollo existentes creadas con `create_all`, verifica primero que el esquema corresponda a la revisión inicial antes de establecer la línea base de Alembic. Una base de desarrollo vacía ya recibe la columna con `create_all`.

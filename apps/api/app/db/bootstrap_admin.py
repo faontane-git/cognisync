@@ -9,10 +9,10 @@ from app.core.database import SessionLocal
 from app.core.security import hash_password
 from app.db.seed import ensure_default_roles
 from app.models import Role, User
-from app.schemas.auth import UserRegister
+from app.schemas.auth import UserCreate
 
 
-def bootstrap(db: Session, account: UserRegister) -> None:
+def bootstrap(db: Session, account: UserCreate) -> None:
     if db.query(User).join(Role).filter(Role.name == "admin").first():
         raise ValueError("Ya existe un administrador.")
     if db.query(User).filter(User.email == account.email.lower()).first():
@@ -34,7 +34,7 @@ def main() -> None:
     if password != getpass("Confirma la contraseña: "):
         raise SystemExit("Las contraseñas no coinciden.")
     try:
-        account = UserRegister(full_name=name, email=email, password=password)
+        account = UserCreate(full_name=name, email=email, password=password)
     except ValidationError:
         raise SystemExit("Revisa el nombre, el correo y la contraseña (mínimo 8 caracteres, máximo 72 bytes).") from None
     with SessionLocal() as db:

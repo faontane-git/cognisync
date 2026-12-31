@@ -5,7 +5,8 @@ import pytest
 
 from app.db.bootstrap_admin import bootstrap
 from app.models.login_attempt import LoginAttempt
-from app.schemas.auth import UserRegister
+from app.schemas.auth import UserCreate
+from app.services.account_service import create_account
 from app.models.user import User
 from conftest import TestingSessionLocal
 
@@ -16,18 +17,21 @@ PASSWORD = "StrongPassword123!"
 async def _register_and_headers(
     client, email: str, role_name: str = "therapist"
 ) -> dict[str, str]:
+    with TestingSessionLocal() as db:
+        create_account(
+            db,
+            UserCreate(
+                email=email,
+                password=PASSWORD,
+                full_name="Dra. Elena Méndez",
+                role_name=role_name,
+            ),
+        )
     resp = await client.post(
-        "/api/v1/auth/register",
-        json={
-            "email": email,
-            "password": PASSWORD,
-            "full_name": "Dra. Elena Méndez",
-            "role_name": role_name,
-        },
+        "/api/v1/auth/login", json={"email": email, "password": PASSWORD}
     )
-    assert resp.status_code == 201, resp.text
-    token = resp.json()["access_token"]
-    return {"Authorization": f"Bearer {token}"}
+    assert resp.status_code == 200, resp.text
+    return {"Authorization": f"Bearer {resp.json()['access_token']}"}
 
 
 @pytest.mark.anyio
@@ -237,7 +241,7 @@ async def test_admin_directory_and_clinical_separation(client):
 
 @pytest.mark.anyio
 async def test_first_administrator_can_log_in(client):
-    account = UserRegister(
+    account = UserCreate(
         full_name="Demo Admin", email="initial@example.com", password="ExamplePass123"
     )
     with TestingSessionLocal() as db:
@@ -429,3 +433,69 @@ async def test_released_email_does_not_keep_the_previous_lock(client):
     assert (await _edit(client, admin, THERAPIST_EMAIL, changes)).status_code == 200
     await _register_and_headers(client, THERAPIST_EMAIL)
     assert (await _login(client)).status_code == 200
+
+
+NEW_ACCOUNT = {
+    "full_name": "Lic. Marta Quispe",
+    "email": "marta@cognisync.ec",
+    "password": "ClaveSegura123",
+    "role_name": "therapist",
+}
+
+
+@pytest.mark.anyio
+async def test_public_registration_is_closed(client):
+    resp = await client.post("/api/v1/auth/register", json=NEW_ACCOUNT)
+    assert resp.status_code in (404, 405)
+
+
+@pytest.mark.anyio
+async def test_admin_creates_an_account_that_can_log_in(client):
+    admin = await _register_and_headers(client, ADMIN_EMAIL, "admin")
+    created = await client.post("/api/v1/auth/users", json=NEW_ACCOUNT, headers=admin)
+    assert created.status_code == 201, created.text
+    assert created.json()["role"] == "therapist"
+    assert created.json()["is_active"] is True
+    assert "password" not in created.json()
+    login = await client.post(
+        "/api/v1/auth/login",
+        json={"email": NEW_ACCOUNT["email"], "password": NEW_ACCOUNT["password"]},
+    )
+    assert login.status_code == 200
+    assert login.json()["user"]["full_name"] == NEW_ACCOUNT["full_name"]
+
+
+@pytest.mark.anyio
+async def test_creating_an_account_with_a_taken_email_is_rejected(client):
+    admin = await _register_and_headers(client, ADMIN_EMAIL, "admin")
+    await _register_and_headers(client, THERAPIST_EMAIL)
+    resp = await client.post(
+        "/api/v1/auth/users",
+        json={**NEW_ACCOUNT, "email": THERAPIST_EMAIL.upper()},
+        headers=admin,
+    )
+    assert resp.status_code == 409
+    assert resp.json()["detail"] == "Este correo ya está registrado"
+    users = await client.get("/api/v1/auth/users", headers=admin)
+    assert len(users.json()) == 2
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("missing", ["full_name", "email", "password"])
+async def test_creating_an_account_names_the_missing_field(client, missing):
+    admin = await _register_and_headers(client, ADMIN_EMAIL, "admin")
+    payload = {k: v for k, v in NEW_ACCOUNT.items() if k != missing}
+    resp = await client.post("/api/v1/auth/users", json=payload, headers=admin)
+    assert resp.status_code == 422
+    assert resp.json()["detail"][0]["loc"][-1] == missing
+    users = await client.get("/api/v1/auth/users", headers=admin)
+    assert len(users.json()) == 1
+
+
+@pytest.mark.anyio
+async def test_only_admins_can_create_accounts(client):
+    therapist = await _register_and_headers(client, THERAPIST_EMAIL)
+    resp = await client.post("/api/v1/auth/users", json=NEW_ACCOUNT, headers=therapist)
+    assert resp.status_code == 403
+    anonymous = await client.post("/api/v1/auth/users", json=NEW_ACCOUNT)
+    assert anonymous.status_code in (401, 403)

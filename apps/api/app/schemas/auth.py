@@ -1,8 +1,8 @@
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 import uuid
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, StringConstraints
 
 
 class RoleOut(BaseModel):
@@ -13,10 +13,10 @@ class RoleOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
-class UserRegister(BaseModel):
+class UserCreate(BaseModel):
     email: EmailStr
     password: str = Field(min_length=8, max_length=128)
-    full_name: str = Field(min_length=2, max_length=150)
+    full_name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=150)]
     role_name: Literal["admin", "therapist"] = "therapist"
 
 
