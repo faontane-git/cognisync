@@ -20,6 +20,10 @@ export interface ErrorDetail {
   locked_until?: string;
 }
 
+export interface ValidationIssue {
+  loc: (string | number)[];
+}
+
 export interface Patient {
   id: string;
   therapist_id: string;

@@ -1,7 +1,7 @@
 from uuid import UUID
 
 from sqlalchemy import update
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.deps import get_current_user, get_db, require_roles
@@ -14,6 +14,7 @@ from app.schemas.auth import (
     UserCreate,
     UserLogin,
     UserOut,
+    UserRegister,
     UserUpdate,
 )
 from app.services.account_service import (
@@ -29,6 +30,7 @@ from app.services.auth_service import (
     InvalidCredentialsError,
     authenticate,
 )
+from app.services.registration_service import TooManyRegistrationsError, register_therapist
 
 router = APIRouter()
 
@@ -42,6 +44,14 @@ def _to_user_out(user: User) -> UserOut:
         is_active=user.is_active,
         created_at=user.created_at,
     )
+
+
+def _open_session(user: User) -> TokenResponse:
+    role_name = user.role.name if user.role else "therapist"
+    token = create_access_token(
+        subject=str(user.id), role=role_name, session_version=user.session_version
+    )
+    return TokenResponse(access_token=token, user=_to_user_out(user))
 
 
 @router.post("/login", response_model=TokenResponse)
@@ -67,12 +77,27 @@ def login(payload: UserLogin, db: Session = Depends(get_db)) -> TokenResponse:
                 "locked_until": exc.locked_until.isoformat(),
             },
         ) from exc
+    return _open_session(user)
 
-    role_name = user.role.name if user.role else "therapist"
-    token = create_access_token(
-        subject=str(user.id), role=role_name, session_version=user.session_version
-    )
-    return TokenResponse(access_token=token, user=_to_user_out(user))
+
+@router.post("/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
+def register(
+    payload: UserRegister, request: Request, db: Session = Depends(get_db)
+) -> TokenResponse:
+    """Create a therapist account without an administrator and open its session."""
+    try:
+        return _open_session(register_therapist(db, payload, request.client.host))
+    except EmailAlreadyRegisteredError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Este correo ya está registrado",
+        ) from exc
+    except TooManyRegistrationsError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Demasiados intentos de registro. Inténtalo más tarde",
+            headers={"Retry-After": str(int(exc.retry_after.total_seconds()))},
+        ) from exc
 
 
 @router.get("/me", response_model=UserOut)

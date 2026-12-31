@@ -1,10 +1,14 @@
 from datetime import datetime, timedelta, timezone
 import uuid
 
+import httpx
 import pytest
 
+from app.core.config import get_settings
 from app.db.bootstrap_admin import bootstrap
+from app.main import app
 from app.models.login_attempt import LoginAttempt
+from app.models.registration_attempt import RegistrationAttempt
 from app.schemas.auth import UserCreate
 from app.services.account_service import create_account
 from app.models.user import User
@@ -444,12 +448,6 @@ NEW_ACCOUNT = {
 
 
 @pytest.mark.anyio
-async def test_public_registration_is_closed(client):
-    resp = await client.post("/api/v1/auth/register", json=NEW_ACCOUNT)
-    assert resp.status_code in (404, 405)
-
-
-@pytest.mark.anyio
 async def test_admin_creates_an_account_that_can_log_in(client):
     admin = await _register_and_headers(client, ADMIN_EMAIL, "admin")
     created = await client.post("/api/v1/auth/users", json=NEW_ACCOUNT, headers=admin)
@@ -499,3 +497,116 @@ async def test_only_admins_can_create_accounts(client):
     assert resp.status_code == 403
     anonymous = await client.post("/api/v1/auth/users", json=NEW_ACCOUNT)
     assert anonymous.status_code in (401, 403)
+
+
+REGISTRATION = {key: value for key, value in NEW_ACCOUNT.items() if key != "role_name"}
+
+
+async def _register(client, **changes):
+    return await client.post("/api/v1/auth/register", json={**REGISTRATION, **changes})
+
+
+def _registered_emails() -> list[str]:
+    with TestingSessionLocal() as db:
+        return [email for (email,) in db.query(User.email).order_by(User.email)]
+
+
+@pytest.mark.anyio
+async def test_registration_opens_a_therapist_session_without_patients(client):
+    await _register_and_headers(client, THERAPIST_EMAIL)
+    resp = await _register(client, email="Marta@Cognisync.ec")
+    assert resp.status_code == 201, resp.text
+    user = resp.json()["user"]
+    assert user["email"] == REGISTRATION["email"]
+    assert user["full_name"] == REGISTRATION["full_name"]
+    assert user["role"] == "therapist"
+    assert user["is_active"] is True
+
+    headers = {"Authorization": f"Bearer {resp.json()['access_token']}"}
+    assert (await client.get("/api/v1/patients", headers=headers)).json() == []
+    assert (await client.get("/api/v1/auth/users", headers=headers)).status_code == 403
+    login = await _login(client, REGISTRATION["password"], REGISTRATION["email"])
+    assert login.status_code == 200
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("extra", [{"role_name": "admin"}, {"role": "admin"}, {"is_active": True}])
+async def test_registration_rejects_any_field_that_grants_access(client, extra):
+    resp = await _register(client, **extra)
+    assert resp.status_code == 422
+    assert resp.json()["detail"][0]["loc"][-1] == next(iter(extra))
+    assert _registered_emails() == []
+
+
+@pytest.mark.anyio
+async def test_registration_with_a_taken_email_is_rejected(client):
+    await _register_and_headers(client, THERAPIST_EMAIL)
+    resp = await _register(client, email=THERAPIST_EMAIL.upper())
+    assert resp.status_code == 409
+    assert resp.json() == {"detail": "Este correo ya está registrado"}
+    assert _registered_emails() == [THERAPIST_EMAIL]
+    assert (await _login(client)).status_code == 200
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("missing", ["full_name", "email", "password"])
+async def test_registration_names_the_missing_field(client, missing):
+    payload = {key: value for key, value in REGISTRATION.items() if key != missing}
+    for body in (payload, {**payload, missing: ""}):
+        resp = await client.post("/api/v1/auth/register", json=body)
+        assert resp.status_code == 422
+        assert [error["loc"][-1] for error in resp.json()["detail"]] == [missing]
+    assert _registered_emails() == []
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("password", "reason"),
+    [("a" * 7, "al menos 8 caracteres"), ("a" * 73, "72 bytes"), ("ñ" * 37, "72 bytes")],
+)
+async def test_password_policy_explains_the_rejection(client, password, reason):
+    admin = await _register_and_headers(client, ADMIN_EMAIL, "admin")
+    responses = [
+        await _register(client, password=password),
+        await client.post(
+            "/api/v1/auth/users", json={**NEW_ACCOUNT, "password": password}, headers=admin
+        ),
+    ]
+    for resp in responses:
+        assert resp.status_code == 422
+        assert resp.json()["detail"][0]["loc"][-1] == "password"
+        assert reason in resp.json()["detail"][0]["msg"]
+    assert _registered_emails() == [ADMIN_EMAIL]
+
+
+@pytest.mark.anyio
+async def test_registration_accepts_the_password_limits(client):
+    for index, password in enumerate(("a" * 8, "ñ" * 36)):
+        email = f"limite{index}@cognisync.ec"
+        assert (await _register(client, email=email, password=password)).status_code == 201
+        assert (await _login(client, password, email)).status_code == 200
+
+
+@pytest.mark.anyio
+async def test_registration_limits_repeated_attempts_by_origin(client, monkeypatch):
+    monkeypatch.setattr(get_settings(), "REGISTRATION_MAX_ATTEMPTS", 2)
+    assert (await _register(client)).status_code == 201
+    assert (await _register(client)).status_code == 409
+
+    blocked = await _register(client, email="tercera@cognisync.ec")
+    assert blocked.status_code == 429
+    assert blocked.headers["Retry-After"] == "3600"
+    assert _registered_emails() == [REGISTRATION["email"]]
+
+    transport = httpx.ASGITransport(app=app, client=("203.0.113.7", 50000))
+    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as other:
+        assert (await _register(other, email="tercera@cognisync.ec")).status_code == 201
+
+    with TestingSessionLocal() as db:
+        db.query(RegistrationAttempt).update(
+            {"created_at": datetime.now(timezone.utc) - timedelta(hours=1)}
+        )
+        db.commit()
+    assert (await _register(client, email="cuarta@cognisync.ec")).status_code == 201
+    with TestingSessionLocal() as db:
+        assert db.query(RegistrationAttempt).count() == 1
