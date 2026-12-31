@@ -2,7 +2,22 @@ from datetime import datetime
 from typing import Annotated, Literal
 import uuid
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, StringConstraints
+from pydantic import AfterValidator, BaseModel, ConfigDict, EmailStr, Field, StringConstraints
+
+from app.core.security import BCRYPT_MAX_PASSWORD_BYTES
+
+MIN_PASSWORD_LENGTH = 8
+
+
+def _check_password(password: str) -> str:
+    if len(password) < MIN_PASSWORD_LENGTH:
+        raise ValueError(f"La contraseña debe tener al menos {MIN_PASSWORD_LENGTH} caracteres")
+    if len(password.encode("utf-8")) > BCRYPT_MAX_PASSWORD_BYTES:
+        raise ValueError(f"La contraseña no puede superar {BCRYPT_MAX_PASSWORD_BYTES} bytes")
+    return password
+
+
+Password = Annotated[str, AfterValidator(_check_password)]
 
 
 class RoleOut(BaseModel):
@@ -13,10 +28,15 @@ class RoleOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
-class UserCreate(BaseModel):
+class UserRegister(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     email: EmailStr
-    password: str = Field(min_length=8, max_length=128)
+    password: Password
     full_name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=150)]
+
+
+class UserCreate(UserRegister):
     role_name: Literal["admin", "therapist"] = "therapist"
 
 

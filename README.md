@@ -60,7 +60,9 @@ cognisync/
 │   │   ├── env.py               # Lee DATABASE_URL desde app.core.config
 │   │   └── versions/
 │   │       ├── 0001_initial_schema.py # Migración inicial (6 tablas con UUID)
-│   │       └── 0002_login_attempts.py # Intentos fallidos de inicio de sesión
+│   │       ├── 0002_login_attempts.py # Intentos fallidos de inicio de sesión
+│   │       ├── 0003_session_version.py # Contador para invalidar sesiones
+│   │       └── 0004_registration_attempts.py # Intentos de auto-registro por origen
 │   ├── app/
 │   │   ├── main.py              # Instancia FastAPI, CORS y lifespan de desarrollo
 │   │   ├── core/
@@ -73,11 +75,13 @@ cognisync/
 │   │   │   ├── user.py          # Tabla `users` (UUID, email único, role_id)
 │   │   │   ├── patient.py       # Tablas `patients` y `appointments`
 │   │   │   ├── clinical_note.py # Tablas `clinical_notes` y `note_symptoms`
-│   │   │   └── login_attempt.py # Tabla `login_attempts`
+│   │   │   ├── login_attempt.py # Tabla `login_attempts`
+│   │   │   └── registration_attempt.py # Tabla `registration_attempts`
 │   │   ├── schemas/             # Contratos Pydantic de entrada/salida (DTOs)
 │   │   ├── services/
-│   │   │   ├── account_service.py # Edita cuentas y protege al último administrador activo
+│   │   │   ├── account_service.py # Crea y edita cuentas y protege al último administrador activo
 │   │   │   ├── auth_service.py  # Valida credenciales y bloquea tras intentos fallidos
+│   │   │   ├── registration_service.py # Auto-registro de terapeutas con límite por origen
 │   │   │   ├── ai_service.py    # Estructuración SOAP/DAP + extracción de síntomas
 │   │   │   └── dropout_service.py # Cálculo de riesgo de deserción terapéutica
 │   │   ├── db/seed.py           # Siembra roles iniciales (admin, therapist)
@@ -96,13 +100,15 @@ cognisync/
         │   └── httpClient.ts    # Wrapper tipado de fetch con Bearer token y HttpError
         ├── components/
         │   ├── AppShell.tsx     # Navegación responsiva, skip-link y cabecera de rol
+        │   ├── auth/            # Marco, campos, avisos y envío de login y registro
         │   ├── AuthGuard.tsx    # Protección de rutas validando GET /auth/me
         │   ├── ModalDialog.tsx  # Modal nativo accesible (<dialog>.showModal())
         │   └── SymptomHeatmap.tsx # Mapa de calor visual + tabla semántica accesible
         └── app/
             ├── page.tsx         # Dashboard clínico (KPIs y alertas de deserción)
             ├── login/page.tsx   # Inicio de sesión con destino según rol
-            ├── admin/page.tsx   # Directorio y edición de cuentas
+            ├── register/page.tsx # Auto-registro de terapeutas
+            ├── admin/page.tsx   # Directorio, alta y edición de cuentas
             ├── patients/page.tsx # CRUD de pacientes, archivado y citas
             └── notes/page.tsx   # Captura rápida, Memoria de Contexto y Mapa de Calor
 ```
@@ -120,6 +126,7 @@ Todas las tablas usan llaves primarias **UUID** (`Uuid(as_uuid=True)`):
 5. **`clinical_notes`**: notas vinculadas a paciente y terapeuta con `capture_mode` (`manual` | `voice` | `ocr`), `note_format` (`SOAP` | `DAP`), `raw_content`, `structured_content` (JSON) y `context_summary`.
 6. **`note_symptoms`**: síntomas extraídos de cada nota (`name`, `intensity` de `1` a `10`, `recorded_at`) para generar series longitudinales sin parsear JSON en cada consulta analítica.
 7. **`login_attempts`**: intentos fallidos seguidos de cada cuenta (`failed_count`) y fin del bloqueo (`locked_until`). Los límites se ajustan con `LOGIN_MAX_FAILED_ATTEMPTS` y `LOGIN_LOCKOUT_MINUTES`.
+8. **`registration_attempts`**: intentos recientes de auto-registro por dirección IP (`origin`). Los que salen de la ventana se borran en el siguiente intento. Los límites se ajustan con `REGISTRATION_MAX_ATTEMPTS` y `REGISTRATION_WINDOW_MINUTES`.
 
 ---
 
@@ -186,7 +193,10 @@ El inicio de sesión redirige al administrador a `/admin` y al terapeuta a `/`. 
 
 ### Creación de cuentas
 
-No existe auto-registro: `POST /api/v1/auth/register` fue retirado. Desde **Usuarios y roles**, el botón **Crear cuenta** (`POST /api/v1/auth/users`, solo administradores) registra nombre, correo, contraseña inicial y rol. El correo no puede repetirse y la cuenta nueva inicia sesión de inmediato.
+Hay dos formas de crear una cuenta. En ambas el correo no puede repetirse, la contraseña lleva de 8 caracteres a 72 bytes y la cuenta queda activa de inmediato:
+
+- **Auto-registro:** el enlace **Crear cuenta** del inicio de sesión (`POST /api/v1/auth/register`, público) registra nombre, correo y contraseña, y abre la sesión. El rol es siempre `therapist`: la API rechaza la petición si incluye otro campo, como `role_name`. Cada dirección IP admite 10 intentos por hora.
+- **Administración:** desde **Usuarios y roles**, el botón **Crear cuenta** (`POST /api/v1/auth/users`, solo administradores) registra además el rol.
 
 ### Estado de las cuentas de terapeutas
 
@@ -237,7 +247,7 @@ Busquen la palabra **`HINT (Estudiantes)`** en todo el repositorio para encontra
 | **Cruce Bibliográfico (Futuro)** | Requerimiento funcional planteado en la especificación. | Implementar **RAG** con `pgvector` en PostgreSQL para cruzar síntomas del paciente con manuales terapéuticos (DSM-5 / TCC). | `apps/api/app/services/ai_service.py` |
 | **Seguridad JWT** | Emite `access_token` HS256 guardado en `localStorage`. | Agregar `refresh_token`, tabla de revocación / logout real y almacenamiento en cookies `HttpOnly`. | `apps/api/app/core/security.py`, `apps/web/src/lib/auth.ts` |
 | **Contrato de Respuestas** | FastAPI devuelve modelos Pydantic directos y errores `{ "detail": ... }`. | Opcional: crear un *envelope* unificado (`ApiResponse[T]`) + *exception handlers* globales en FastAPI y adaptarlo en `httpClient.ts`. | `apps/api/app/main.py`, `apps/web/src/lib/httpClient.ts` |
-| **Panel Administrador** | Directorio de cuentas con búsqueda, filtros y edición. Acceso clínico restringido a terapeutas. | Alta de cuentas desde el panel (CS-3). | `apps/api/app/api/v1/auth.py`, `apps/web/src/app/admin/page.tsx` |
+| **Panel Administrador** | Directorio de cuentas con búsqueda, filtros, alta y edición. Acceso clínico restringido a terapeutas. | Sin pendientes registrados. | `apps/api/app/api/v1/auth.py`, `apps/web/src/app/admin/page.tsx` |
 
 ---
 

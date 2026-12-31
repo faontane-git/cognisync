@@ -1,17 +1,24 @@
 import { clearSession, getAccessToken } from "@/lib/auth";
-import type { ErrorDetail } from "@/types/api";
+import type { ErrorDetail, ValidationIssue } from "@/types/api";
 
 export class HttpError extends Error {
   status: number;
   detail: string;
   lockedUntil?: string;
+  invalidFields: string[];
 
-  constructor(status: number, detail: string, lockedUntil?: string) {
+  constructor(
+    status: number,
+    detail: string,
+    lockedUntil?: string,
+    invalidFields: string[] = []
+  ) {
     super(detail);
     this.name = "HttpError";
     this.status = status;
     this.detail = detail;
     this.lockedUntil = lockedUntil;
+    this.invalidFields = invalidFields;
   }
 }
 
@@ -64,10 +71,15 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   if (!response.ok) {
     let detail = `Error HTTP ${response.status}`;
     let lockedUntil: string | undefined;
+    let invalidFields: string[] | undefined;
     try {
-      const errJson = (await response.json()) as { detail?: string | ErrorDetail };
+      const errJson = (await response.json()) as {
+        detail?: string | ErrorDetail | ValidationIssue[];
+      };
       if (typeof errJson?.detail === "string") {
         detail = errJson.detail;
+      } else if (Array.isArray(errJson?.detail)) {
+        invalidFields = errJson.detail.map(({ loc }) => String(loc.at(-1)));
       } else if (errJson?.detail?.message) {
         detail = errJson.detail.message;
         lockedUntil = errJson.detail.locked_until;
@@ -75,7 +87,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
     } catch {
       // ignore non-JSON error body
     }
-    throw new HttpError(response.status, detail, lockedUntil);
+    throw new HttpError(response.status, detail, lockedUntil, invalidFields);
   }
 
   if (response.status === 204) {
