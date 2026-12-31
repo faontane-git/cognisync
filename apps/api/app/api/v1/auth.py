@@ -5,22 +5,22 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.deps import get_current_user, get_db, require_roles
-from app.core.security import create_access_token, hash_password
-from app.db.seed import ensure_default_roles
+from app.core.security import create_access_token
 from app.models.role import Role
 from app.models.user import User
 from app.schemas.auth import (
     TherapistStatus,
     TokenResponse,
+    UserCreate,
     UserLogin,
     UserOut,
-    UserRegister,
     UserUpdate,
 )
 from app.services.account_service import (
     AccountNotFoundError,
     EmailAlreadyRegisteredError,
     LastActiveAdminError,
+    create_account,
     update_account,
 )
 from app.services.auth_service import (
@@ -42,34 +42,6 @@ def _to_user_out(user: User) -> UserOut:
         is_active=user.is_active,
         created_at=user.created_at,
     )
-
-
-@router.post("/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
-def register_user(payload: UserRegister, db: Session = Depends(get_db)) -> TokenResponse:
-    """Register a new clinic user (therapist or admin) and issue a JWT."""
-    existing = db.query(User).filter(User.email == payload.email.lower()).first()
-    if existing:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Email is already registered",
-        )
-
-    roles = ensure_default_roles(db)
-    role = roles[payload.role_name]
-
-    user = User(
-        email=payload.email.lower(),
-        hashed_password=hash_password(payload.password),
-        full_name=payload.full_name.strip(),
-        role_id=role.id,
-    )
-    db.add(user)
-    db.commit()
-    db.refresh(user)
-    user.role = role
-
-    token = create_access_token(subject=str(user.id), role=role.name)
-    return TokenResponse(access_token=token, user=_to_user_out(user))
 
 
 @router.post("/login", response_model=TokenResponse)
@@ -117,6 +89,22 @@ def list_clinic_users(
     """List clinic users (restricted to admin role via RBAC)."""
     users = db.query(User).options(joinedload(User.role)).order_by(User.created_at.desc()).all()
     return [_to_user_out(u) for u in users]
+
+
+@router.post("/users", response_model=UserOut, status_code=status.HTTP_201_CREATED)
+def create_clinic_user(
+    payload: UserCreate,
+    _: User = Depends(require_roles("admin")),
+    db: Session = Depends(get_db),
+) -> UserOut:
+    """Create a staff account with its role (restricted to admin role via RBAC)."""
+    try:
+        return _to_user_out(create_account(db, payload))
+    except EmailAlreadyRegisteredError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Este correo ya está registrado",
+        ) from exc
 
 
 @router.patch("/users/{user_id}/status", response_model=UserOut)

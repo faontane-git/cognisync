@@ -4,6 +4,7 @@ import { type FormEvent, useCallback, useEffect, useMemo, useState } from "react
 import {
   CircleCheck,
   Pencil,
+  Plus,
   RefreshCw,
   Search,
   ShieldCheck,
@@ -47,6 +48,13 @@ interface AccountChanges {
   role_name?: string;
 }
 
+interface NewAccount {
+  full_name: string;
+  email: string;
+  password: string;
+  role_name: string;
+}
+
 const TOAST_VISIBLE_MS = 4000;
 const TOAST_EXIT_MS = 300;
 
@@ -76,6 +84,14 @@ function saveErrorMessage(error: unknown) {
     if (error.status === 422) return "Revisa el nombre y el correo.";
   }
   return "No se pudieron guardar los cambios. Inténtalo de nuevo.";
+}
+
+function createErrorMessage(error: unknown) {
+  if (error instanceof HttpError) {
+    if (error.status === 409) return error.detail;
+    if (error.status === 422) return "Revisa el nombre, el correo y la contraseña (mínimo 8 caracteres).";
+  }
+  return "No se pudo crear la cuenta. Inténtalo de nuevo.";
 }
 
 function RoleCard({ role, count }: { role: RoleName; count: number | null }) {
@@ -212,6 +228,103 @@ function EditAccountForm({ account, saving, error, onSave, onCancel }: EditAccou
   );
 }
 
+interface CreateAccountFormProps {
+  saving: boolean;
+  error: string;
+  onCreate: (account: NewAccount) => void;
+  onCancel: () => void;
+}
+
+function CreateAccountForm({ saving, error, onCreate, onCancel }: CreateAccountFormProps) {
+  const [role, setRole] = useState("therapist");
+
+  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    onCreate({
+      full_name: String(form.get("full_name")).trim(),
+      email: String(form.get("email")).trim(),
+      password: String(form.get("password")),
+      role_name: role,
+    });
+  };
+
+  return (
+    <form onSubmit={handleSubmit} className="space-y-4">
+      <div>
+        <label htmlFor="new-account-name" className={LABEL_CLASS}>
+          Nombres y apellidos
+        </label>
+        <input
+          id="new-account-name"
+          name="full_name"
+          type="text"
+          required
+          minLength={2}
+          maxLength={150}
+          autoComplete="off"
+          className={`${FIELD_CLASS} w-full`}
+        />
+      </div>
+      <div>
+        <label htmlFor="new-account-email" className={LABEL_CLASS}>
+          Correo electrónico
+        </label>
+        <input
+          id="new-account-email"
+          name="email"
+          type="email"
+          required
+          autoComplete="off"
+          className={`${FIELD_CLASS} w-full`}
+        />
+      </div>
+      <div>
+        <label htmlFor="new-account-password" className={LABEL_CLASS}>
+          Contraseña inicial
+        </label>
+        <input
+          id="new-account-password"
+          name="password"
+          type="password"
+          required
+          minLength={8}
+          maxLength={72}
+          autoComplete="new-password"
+          className={`${FIELD_CLASS} w-full`}
+        />
+        <p className="mt-1 text-xs text-slate-600">Mínimo 8 caracteres. Compártela por un canal seguro.</p>
+      </div>
+      <div>
+        <p className={LABEL_CLASS}>Rol</p>
+        <Select label="Rol" value={role} options={ACCOUNT_ROLE_OPTIONS} onChange={setRole} />
+      </div>
+      {error && (
+        <p role="alert" className="text-sm font-medium text-rose-700">
+          {error}
+        </p>
+      )}
+      <div className="flex flex-col-reverse gap-3 pt-4 sm:flex-row sm:justify-end">
+        <button
+          type="button"
+          onClick={onCancel}
+          disabled={saving}
+          className="min-h-12 rounded-xl border border-slate-300 px-5 text-sm font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+        >
+          Cancelar
+        </button>
+        <button
+          type="submit"
+          disabled={saving}
+          className="min-h-12 rounded-xl bg-teal-700 px-5 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
+        >
+          {saving ? "Creando…" : "Crear cuenta"}
+        </button>
+      </div>
+    </form>
+  );
+}
+
 function Directory({ onAccountUpdated }: { onAccountUpdated: (account: User) => void }) {
   const [people, setPeople] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
@@ -222,6 +335,7 @@ function Directory({ onAccountUpdated }: { onAccountUpdated: (account: User) => 
   const [status, setStatus] = useState("");
   const [target, setTarget] = useState<User | null>(null);
   const [editing, setEditing] = useState<User | null>(null);
+  const [creating, setCreating] = useState(false);
   const [changing, setChanging] = useState(false);
   const [changeError, setChangeError] = useState("");
   const [notice, setNotice] = useState("");
@@ -283,6 +397,27 @@ function Directory({ onAccountUpdated }: { onAccountUpdated: (account: User) => 
     setChangeError("");
   };
 
+  const closeCreator = () => {
+    setCreating(false);
+    setChangeError("");
+  };
+
+  const createAccount = async (account: NewAccount) => {
+    if (changing) return;
+    setChanging(true);
+    setChangeError("");
+    try {
+      const created = await httpClient.post<User>("/auth/users", account);
+      setPeople((list) => [created, ...list]);
+      setNotice(`Cuenta de ${created.full_name} creada.`);
+      setCreating(false);
+    } catch (error) {
+      setChangeError(createErrorMessage(error));
+    } finally {
+      setChanging(false);
+    }
+  };
+
   const saveAccount = async (changes: AccountChanges) => {
     if (!editing || changing) return;
     setChanging(true);
@@ -305,7 +440,20 @@ function Directory({ onAccountUpdated }: { onAccountUpdated: (account: User) => 
 
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-bold text-slate-900">Usuarios y roles</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-bold text-slate-900">Usuarios y roles</h1>
+        <button
+          type="button"
+          onClick={() => {
+            setNotice("");
+            setCreating(true);
+          }}
+          className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-teal-700 px-4 text-sm font-semibold text-white hover:bg-teal-800"
+        >
+          <Plus className="h-4 w-4" aria-hidden="true" />
+          Crear cuenta
+        </button>
+      </div>
 
       <div className="grid gap-4 sm:grid-cols-2">
         <RoleCard role="admin" count={countByRole("admin")} />
@@ -500,6 +648,23 @@ function Directory({ onAccountUpdated }: { onAccountUpdated: (account: User) => 
               </button>
             </div>
           </div>
+        )}
+      </ModalDialog>
+
+      <ModalDialog
+        open={creating}
+        pending={changing}
+        onClose={closeCreator}
+        title="Crear cuenta"
+        titleId="create-account-title"
+      >
+        {creating && (
+          <CreateAccountForm
+            saving={changing}
+            error={changeError}
+            onCreate={createAccount}
+            onCancel={closeCreator}
+          />
         )}
       </ModalDialog>
 
